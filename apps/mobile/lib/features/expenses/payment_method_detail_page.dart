@@ -29,13 +29,15 @@ class PaymentMethodDetailPage extends StatelessWidget {
         .collection('families')
         .doc(familyId);
     final methodRef = familyRef.collection('paymentMethods').doc(methodId);
-    final monthStart = viewedMonthStart ??
+    final monthStart =
+        viewedMonthStart ??
         DateTime(DateTime.now().year, DateTime.now().month, 1);
     final monthWindow = expenseMonthWindowForMonth(
       monthStart.year,
       monthStart.month,
     );
     final scheme = Theme.of(context).colorScheme;
+    final hPad = kSanctuaryScreenPadding(context);
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: methodRef.snapshots(),
@@ -49,7 +51,7 @@ class PaymentMethodDetailPage extends StatelessWidget {
         final methodDoc = methodSnap.data;
         if (methodDoc == null || !methodDoc.exists) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Método')),
+            appBar: sanctuaryAppBar(context, title: 'Método'),
             body: const Center(child: Text('Este método ya no existe.')),
           );
         }
@@ -60,8 +62,9 @@ class PaymentMethodDetailPage extends StatelessWidget {
         final isCard = t == PaymentMethodTypes.creditCard;
 
         return Scaffold(
-          appBar: AppBar(
-            title: Text(n),
+          appBar: sanctuaryAppBar(
+            context,
+            title: n,
             actions: [
               IconButton(
                 tooltip: 'Editar',
@@ -108,17 +111,13 @@ class PaymentMethodDetailPage extends StatelessWidget {
                     .orderBy('occurredAt', descending: true)
                     .snapshots(),
                 builder: (context, expSnap) {
-                  final docs = (expSnap.data?.docs ?? const [])
-                      .where((d) {
-                        final data = d.data();
-                        if (!ExpenseLifecycle.countsTowardEffectiveMonthly(
-                          data,
-                        )) {
-                          return false;
-                        }
-                        return (data['paymentMethodId'] as String?) == methodId;
-                      })
-                      .toList();
+                  final docs = (expSnap.data?.docs ?? const []).where((d) {
+                    final data = d.data();
+                    if (!ExpenseLifecycle.countsTowardEffectiveMonthly(data)) {
+                      return false;
+                    }
+                    return (data['paymentMethodId'] as String?) == methodId;
+                  }).toList();
                   final monthTotals = <String, double>{};
                   for (final doc in docs) {
                     final data = doc.data();
@@ -132,13 +131,17 @@ class PaymentMethodDetailPage extends StatelessWidget {
                   }
 
                   return ListView(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+                    padding: EdgeInsets.fromLTRB(
+                      hPad.left,
+                      12,
+                      hPad.right,
+                      24 + MediaQuery.paddingOf(context).bottom,
+                    ),
                     children: [
                       CozyCard(
                         color: isCard
                             ? scheme.primaryContainer.withValues(alpha: 0.35)
-                            : scheme.surfaceContainer,
-                        padding: const EdgeInsets.all(20),
+                            : null,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -155,10 +158,8 @@ class PaymentMethodDetailPage extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     n,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleLarge
-                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                    style:
+                                        context.emphasizedTextTheme.titleLarge,
                                   ),
                                 ),
                               ],
@@ -179,17 +180,13 @@ class PaymentMethodDetailPage extends StatelessWidget {
                             Text(
                               'Total de ${ExpensesPageState.monthLabel(monthStart)}',
                               style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: scheme.secondary,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                                  ?.copyWith(color: scheme.secondary),
                             ),
                             const SizedBox(height: 6),
                             if (monthTotals.isEmpty)
                               Text(
                                 'Sin movimientos',
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(fontWeight: FontWeight.w700),
+                                style: context.emphasizedTextTheme.titleMedium,
                               )
                             else
                               ...formatTotalsByCurrency(
@@ -198,10 +195,8 @@ class PaymentMethodDetailPage extends StatelessWidget {
                               ).map(
                                 (line) => Text(
                                   line,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
-                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                  style:
+                                      context.emphasizedTextTheme.headlineSmall,
                                 ),
                               ),
                           ],
@@ -213,8 +208,7 @@ class PaymentMethodDetailPage extends StatelessWidget {
                           Expanded(
                             child: Text(
                               'Movimientos del mes',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w800),
+                              style: context.emphasizedTextTheme.titleMedium,
                             ),
                           ),
                           TextButton(
@@ -257,8 +251,8 @@ class PaymentMethodDetailPage extends StatelessWidget {
                             orElse: () => kExpenseCategories.last,
                           );
                           final merchant = data['merchant'] as String?;
-                          final occurredAt =
-                              (data['occurredAt'] as Timestamp?)?.toDate();
+                          final occurredAt = (data['occurredAt'] as Timestamp?)
+                              ?.toDate();
                           final title =
                               merchant != null && merchant.trim().isNotEmpty
                               ? merchant.trim()
@@ -269,34 +263,24 @@ class PaymentMethodDetailPage extends StatelessWidget {
                                     '${occurredAt.month.toString().padLeft(2, '0')}';
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 8),
-                            child: CozyCard(
-                              color: scheme.surfaceContainerLowest,
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 4,
-                                vertical: 2,
+                            child: ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              dense: true,
+                              title: Text(title),
+                              subtitle: Text('$when · ${category.label}'),
+                              trailing: Text(
+                                formatMoney(
+                                  amount,
+                                  currency,
+                                  Localizations.localeOf(context),
+                                ),
+                                style: context.emphasizedTextTheme.labelLarge,
                               ),
-                              child: ListTile(
-                                dense: true,
-                                title: Text(title),
-                                subtitle: Text(
-                                  '$when · ${category.label}',
-                                ),
-                                trailing: Text(
-                                  formatMoney(
-                                    amount,
-                                    currency,
-                                    Localizations.localeOf(context),
-                                  ),
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                onTap: () => host.upsertExpense(
-                                  context: context,
-                                  familyId: familyId,
-                                  expenseId: doc.id,
-                                  initialData: data,
-                                ),
+                              onTap: () => host.upsertExpense(
+                                context: context,
+                                familyId: familyId,
+                                expenseId: doc.id,
+                                initialData: data,
                               ),
                             ),
                           );

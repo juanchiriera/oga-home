@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:oga/core/flavor.dart';
 import 'package:oga/core/entitlements_scope.dart';
 import 'package:oga/core/monetization.dart';
 import 'package:oga/core/revenuecat_config.dart';
+import 'package:oga/core/user_account_snapshot.dart';
 import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_categories.dart';
 import 'package:oga/features/expenses/expense_installments.dart';
@@ -16,6 +19,7 @@ import 'package:oga/features/invite/family_invite_flow.dart';
 import 'package:oga/features/recipes/recipe_draft.dart';
 import 'package:oga/features/shell/main_shell.dart';
 import 'package:oga/features/stock/stock_list_page.dart';
+import 'package:oga/services/purchases_family_billing_sync.dart';
 import 'package:oga/services/purchases_service.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -33,6 +37,15 @@ String familyDisplayNameFromFirestoreFields(
   return raw;
 }
 
+/// Home billing / RevenueCat upsell is only useful when monetization is live
+/// and the account does not already have premium access.
+@visibleForTesting
+bool shouldShowHomeBillingUpsell({
+  required bool billingLive,
+  required bool hasPremiumAccess,
+}) =>
+    billingLive && !hasPremiumAccess;
+
 class HomeDashboardPage extends StatefulWidget {
   const HomeDashboardPage({super.key, required this.flavor});
 
@@ -45,6 +58,7 @@ class HomeDashboardPage extends StatefulWidget {
 class _HomeDashboardPageState extends State<HomeDashboardPage> {
   final _purchasesService = PurchasesService();
   Future<_BillingUiState>? _billingState;
+  String? _syncedPurchasesAppUserKey;
 
   @override
   void initState() {
@@ -52,6 +66,29 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     if (MonetizationConfig.billingLive) {
       _billingState = _loadBillingState();
     }
+  }
+
+  void _maybeResyncPurchases(String uid, String? familyId) {
+    if (!MonetizationConfig.billingLive) {
+      return;
+    }
+    final key = (familyId != null && familyId.isNotEmpty) ? familyId : uid;
+    if (_syncedPurchasesAppUserKey == key) {
+      return;
+    }
+    _syncedPurchasesAppUserKey = key;
+    unawaited(
+      syncPurchasesAppUserWithActiveFamily(uid).then((_) async {
+        if (!mounted) {
+          return;
+        }
+        await _refreshBillingState();
+        if (!mounted) {
+          return;
+        }
+        await MainShellEntitlementsScope.refresh(context);
+      }),
+    );
   }
 
   Future<_BillingUiState> _loadBillingState() async {
@@ -73,7 +110,9 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
   Future<void> _refreshBillingState() async {
     final next = await _loadBillingState();
     if (mounted) {
-      setState(() => _billingState = Future.value(next));
+      setState(() {
+        _billingState = Future.value(next);
+      });
     }
   }
 
@@ -110,183 +149,215 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final scheme = theme.colorScheme;
     final firstName = _firstName(user, l10n.homeFamilyFallbackName);
 
+    final screenPad = kSanctuaryScreenPadding(context);
+    final entitlements = MainShellEntitlementsScope.of(context);
+    final showBillingUpsell = shouldShowHomeBillingUpsell(
+      billingLive: MonetizationConfig.billingLive,
+      hasPremiumAccess: entitlements.allOn,
+    );
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 4),
-          child: IconButton(
-            tooltip: l10n.homeProfileTooltip,
-            onPressed: () => context.push('/profile'),
-            icon: CircleAvatar(
-              radius: 18,
-              backgroundColor: scheme.secondaryContainer,
-              backgroundImage:
-                  user.photoURL != null && user.photoURL!.isNotEmpty
-                  ? NetworkImage(user.photoURL!)
-                  : null,
-              child: user.photoURL == null || user.photoURL!.isEmpty
-                  ? Text(
-                      firstName.isNotEmpty ? firstName[0].toUpperCase() : '?',
-                      style: TextStyle(
-                        color: scheme.onSecondaryContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    )
-                  : null,
-            ),
+        title: l10n.navHome,
+        leading: IconButton(
+          tooltip: l10n.homeProfileTooltip,
+          onPressed: () => context.push('/profile'),
+          icon: CircleAvatar(
+            radius: 16,
+            backgroundColor: scheme.secondaryContainer,
+            backgroundImage: user.photoURL != null && user.photoURL!.isNotEmpty
+                ? NetworkImage(user.photoURL!)
+                : null,
+            child: user.photoURL == null || user.photoURL!.isEmpty
+                ? Text(
+                    firstName.isNotEmpty ? firstName[0].toUpperCase() : '?',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: scheme.onSecondaryContainer,
+                    ),
+                  )
+                : null,
           ),
         ),
       ),
-      body: SanctuaryScrollUnderAppBarFade(
-        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .snapshots(),
-          builder: (context, userSnap) {
-            if (!userSnap.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final data = userSnap.data!.data();
-            final familyId = data?['activeFamilyId'] as String?;
-            return ListView(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                MediaQuery.paddingOf(context).top +
-                    kSanctuaryAppBarToolbarHeight +
-                    8,
-                24,
-                sanctuaryScrollBottomPadding(context),
-              ),
-              children: [
-                SanctuaryAssistantHero(
-                  greetingLine: l10n.homeGreetingLine(
-                    _greetingPrefix(context),
-                    firstName,
-                  ),
-                  subtitle: familyId != null && familyId.isNotEmpty
-                      ? l10n.homeHeroSubtitleWithFamily
-                      : l10n.homeHeroSubtitleWithoutFamily,
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .snapshots(),
+        builder: (context, userSnap) {
+          final account = userAccountDocViewFromSnapshot(userSnap);
+          if (account.phase == UserAccountDocPhase.loading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (account.phase == UserAccountDocPhase.error) {
+            return Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: screenPad.left),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      l10n.homeFamilySpaceTitle,
+                      textAlign: TextAlign.center,
+                      style: context.emphasizedTextTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      l10n.homeFamilySpaceDescription,
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () => setState(() {}),
+                      child: Text(l10n.billingRetry),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 20),
-                if (MonetizationConfig.billingLive && _billingState != null)
-                  FutureBuilder<_BillingUiState>(
-                    future: _billingState,
-                    builder: (context, snap) {
-                      final state = snap.data;
-                      if (snap.connectionState == ConnectionState.waiting &&
-                          state == null) {
-                        return CozyCard(
-                          color: scheme.surfaceContainer,
-                          child: Row(
-                            children: [
-                              const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Text(l10n.homeLoadingSandboxPlans),
-                              ),
-                            ],
-                          ),
-                        );
-                      }
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          _BillingStateCard(
-                            state: state ?? const _BillingUiState.error(),
-                            onRetry: _refreshBillingState,
-                          ),
-                          if (RevenueCatConfig.isConfigured) ...[
-                            const SizedBox(height: 10),
-                            _RevenueCatUiActions(
-                              onRevenueCatStateMayHaveChanged: () async {
-                                if (!mounted) {
-                                  return;
-                                }
-                                await _refreshBillingState();
-                                if (!mounted) {
-                                  return;
-                                }
-                                await MainShellEntitlementsScope.refresh(
-                                  this.context,
-                                );
-                              },
+              ),
+            );
+          }
+          final familyId = account.activeFamilyId;
+          final hasFamily = account.hasActiveFamily;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) {
+              return;
+            }
+            _maybeResyncPurchases(uid, familyId);
+          });
+          return ListView(
+            padding: EdgeInsets.fromLTRB(
+              screenPad.left,
+              16,
+              screenPad.right,
+              sanctuaryScrollBottomPadding(context),
+            ),
+            children: [
+              // Content hero — not inside a card.
+              Text(
+                l10n.homeGreetingLine(_greetingPrefix(context), firstName),
+                style: context.emphasizedTextTheme.headlineSmall,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                hasFamily
+                    ? l10n.homeHeroSubtitleWithFamily
+                    : l10n.homeHeroSubtitleWithoutFamily,
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+              if (showBillingUpsell && _billingState != null) ...[
+                const SizedBox(height: 16),
+                FutureBuilder<_BillingUiState>(
+                  future: _billingState,
+                  builder: (context, snap) {
+                    final state = snap.data;
+                    if (snap.connectionState == ConnectionState.waiting &&
+                        state == null) {
+                      return CozyCard(
+                        child: Row(
+                          children: [
+                            const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             ),
+                            const SizedBox(width: 12),
+                            Expanded(child: Text(l10n.homeLoadingSandboxPlans)),
                           ],
-                        ],
+                        ),
                       );
-                    },
-                  ),
-                const SizedBox(height: 20),
-                if (familyId == null || familyId.isEmpty) ...[
-                  CozyCard(
-                    child: Column(
+                    }
+                    return Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Text(
-                          l10n.homeFamilySpaceTitle,
-                          style: theme.textTheme.titleMedium?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            color: scheme.primary,
+                        _BillingStateCard(
+                          state: state ?? const _BillingUiState.error(),
+                          onRetry: _refreshBillingState,
+                        ),
+                        if (RevenueCatConfig.isConfigured) ...[
+                          const SizedBox(height: 8),
+                          _RevenueCatUiActions(
+                            onRevenueCatStateMayHaveChanged: () async {
+                              if (!mounted) {
+                                return;
+                              }
+                              await _refreshBillingState();
+                              if (!mounted) {
+                                return;
+                              }
+                              await MainShellEntitlementsScope.refresh(
+                                this.context,
+                              );
+                            },
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Text(
-                          l10n.homeFamilySpaceDescription,
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            height: 1.45,
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        FilledButton(
-                          onPressed: () => context.push('/create-family'),
-                          child: Text(l10n.homeCreateFamily),
-                        ),
-                        const SizedBox(height: 10),
-                        OutlinedButton(
-                          onPressed: () => promptAndOpenFamilyInvite(context),
-                          child: Text(l10n.homeInvitations),
-                        ),
+                        ],
                       ],
-                    ),
-                  ),
-                ] else
-                  _HomeFamilyOverview(
-                    familyId: familyId,
-                    onOpenStock: () => _selectMainTabOrFallback(
-                      context: context,
-                      tabIndex: 1,
-                      fallbackRoute: '/app?tab=stock',
-                    ),
-                    onOpenExpenses: () => _selectMainTabOrFallback(
-                      context: context,
-                      tabIndex: 2,
-                      fallbackRoute: '/app?tab=gastos',
-                    ),
-                    onOpenNotes: () => _selectMainTabOrFallback(
-                      context: context,
-                      tabIndex: 4,
-                      fallbackRoute: '/app?tab=notas',
-                    ),
-                    onOpenRecipes: () => _selectMainTabOrFallback(
-                      context: context,
-                      tabIndex: 3,
-                      fallbackRoute: '/app?tab=recetas',
-                    ),
-                  ),
+                    );
+                  },
+                ),
               ],
-            );
-          },
-        ),
+              const SizedBox(height: 8),
+              if (!hasFamily)
+                CozyCard.hero(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Text(
+                        l10n.homeFamilySpaceTitle,
+                        style: context.emphasizedTextTheme.titleMedium,
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        l10n.homeFamilySpaceDescription,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      FilledButton(
+                        onPressed: () => context.push('/create-family'),
+                        child: Text(l10n.homeCreateFamily),
+                      ),
+                      const SizedBox(height: 8),
+                      OutlinedButton(
+                        onPressed: () => promptAndOpenFamilyInvite(context),
+                        child: Text(l10n.homeInvitations),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                _HomeFamilyOverview(
+                  familyId: familyId!,
+                  onOpenStock: () => _selectMainTabOrFallback(
+                    context: context,
+                    tabIndex: 1,
+                    fallbackRoute: '/app?tab=stock',
+                  ),
+                  onOpenExpenses: () => _selectMainTabOrFallback(
+                    context: context,
+                    tabIndex: 2,
+                    fallbackRoute: '/app?tab=gastos',
+                  ),
+                  onOpenNotes: () => _selectMainTabOrFallback(
+                    context: context,
+                    tabIndex: 4,
+                    fallbackRoute: '/app?tab=notas',
+                  ),
+                  onOpenRecipes: () => _selectMainTabOrFallback(
+                    context: context,
+                    tabIndex: 3,
+                    fallbackRoute: '/app?tab=recetas',
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -427,23 +498,18 @@ class _HomeFamilyOverview extends StatelessWidget {
                               l10n.homeActiveHousehold,
                               style: theme.textTheme.labelLarge?.copyWith(
                                 color: scheme.secondary,
-                                fontWeight: FontWeight.w600,
                               ),
                             ),
                             const SizedBox(height: 4),
                             SelectableText(
                               householdLabel,
-                              style: theme.textTheme.titleSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                              ),
+                              style: context.emphasizedTextTheme.titleSmall,
                             ),
-                            const SizedBox(height: 24),
+                            const SizedBox(height: 16),
                             InkWell(
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(12),
                               onTap: onOpenExpenses,
                               child: CozyCard(
-                                color: scheme.surfaceContainerLow,
-                                padding: const EdgeInsets.all(22),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -463,8 +529,6 @@ class _HomeFamilyOverview extends StatelessWidget {
                                                     .labelLarge
                                                     ?.copyWith(
                                                       color: scheme.secondary,
-                                                      fontWeight:
-                                                          FontWeight.w600,
                                                     ),
                                               ),
                                               const SizedBox(height: 6),
@@ -472,12 +536,10 @@ class _HomeFamilyOverview extends StatelessWidget {
                                                   .isEmpty)
                                                 Text(
                                                   l10n.homeNoMonthlyMovements,
-                                                  style: theme
-                                                      .textTheme
+                                                  style: context
+                                                      .emphasizedTextTheme
                                                       .titleMedium
                                                       ?.copyWith(
-                                                        fontWeight:
-                                                            FontWeight.w700,
                                                         color: scheme.primary,
                                                       ),
                                                 )
@@ -490,12 +552,10 @@ class _HomeFamilyOverview extends StatelessWidget {
                                                 ).map(
                                                   (line) => Text(
                                                     line,
-                                                    style: theme
-                                                        .textTheme
+                                                    style: context
+                                                        .emphasizedTextTheme
                                                         .headlineSmall
                                                         ?.copyWith(
-                                                          fontWeight:
-                                                              FontWeight.w800,
                                                           color: scheme.primary,
                                                         ),
                                                   ),
@@ -514,7 +574,7 @@ class _HomeFamilyOverview extends StatelessWidget {
                                       ],
                                     ),
                                     if (topChips.isNotEmpty) ...[
-                                      const SizedBox(height: 18),
+                                      const SizedBox(height: 16),
                                       Text(
                                         l10n.homeCategoriesWithMovement,
                                         style: theme.textTheme.labelMedium
@@ -522,36 +582,15 @@ class _HomeFamilyOverview extends StatelessWidget {
                                               color: scheme.onSurfaceVariant,
                                             ),
                                       ),
-                                      const SizedBox(height: 10),
+                                      const SizedBox(height: 8),
                                       Wrap(
                                         spacing: 8,
                                         runSpacing: 8,
                                         children: topChips
                                             .map(
-                                              (c) => Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 14,
-                                                      vertical: 8,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: scheme
-                                                      .surfaceContainerHigh,
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        999,
-                                                      ),
-                                                ),
-                                                child: Text(
+                                              (c) => Chip(
+                                                label: Text(
                                                   '${c.label}: ${formatTotalsByCurrency(byCategory[c.key] ?? const <String, double>{}, Localizations.localeOf(context)).join(' · ')}',
-                                                  style: theme
-                                                      .textTheme
-                                                      .labelSmall
-                                                      ?.copyWith(
-                                                        color: scheme.secondary,
-                                                        fontWeight:
-                                                            FontWeight.w700,
-                                                      ),
                                                 ),
                                               ),
                                             )
@@ -606,15 +645,9 @@ class _HomeFamilyOverview extends StatelessWidget {
                                   return const SizedBox.shrink();
                                 }
                                 return Padding(
-                                  padding: const EdgeInsets.only(top: 16),
+                                  padding: const EdgeInsets.only(top: 8),
                                   child: CozyCard(
                                     color: scheme.tertiaryContainer,
-                                    padding: const EdgeInsets.fromLTRB(
-                                      18,
-                                      16,
-                                      14,
-                                      12,
-                                    ),
                                     child: Column(
                                       crossAxisAlignment:
                                           CrossAxisAlignment.start,
@@ -623,9 +656,12 @@ class _HomeFamilyOverview extends StatelessWidget {
                                           l10n.homeScheduledAmountDueTitle(
                                             due.length,
                                           ),
-                                          style: theme.textTheme.titleSmall
+                                          style: context
+                                              .emphasizedTextTheme
+                                              .titleSmall
                                               ?.copyWith(
-                                                fontWeight: FontWeight.w800,
+                                                color:
+                                                    scheme.onTertiaryContainer,
                                               ),
                                         ),
                                         const SizedBox(height: 4),
@@ -672,13 +708,11 @@ class _HomeFamilyOverview extends StatelessWidget {
                                 );
                               },
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 8),
                             InkWell(
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(12),
                               onTap: onOpenStock,
                               child: CozyCard(
-                                color: scheme.surfaceContainer,
-                                padding: const EdgeInsets.all(22),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -687,11 +721,9 @@ class _HomeFamilyOverview extends StatelessWidget {
                                         Expanded(
                                           child: Text(
                                             l10n.homeStockAlerts,
-                                            style: theme.textTheme.titleMedium
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w800,
-                                                  color: scheme.primary,
-                                                ),
+                                            style: context
+                                                .emphasizedTextTheme
+                                                .titleMedium,
                                           ),
                                         ),
                                         Icon(
@@ -713,7 +745,7 @@ class _HomeFamilyOverview extends StatelessWidget {
                                             color: scheme.onSurfaceVariant,
                                           ),
                                     ),
-                                    const SizedBox(height: 14),
+                                    const SizedBox(height: 12),
                                     if (!stockSnap.hasData)
                                       const LinearProgressIndicator(
                                         minHeight: 3,
@@ -736,93 +768,61 @@ class _HomeFamilyOverview extends StatelessWidget {
                                             .indicatorDotColor(scheme);
                                         return Padding(
                                           padding: const EdgeInsets.only(
-                                            bottom: 10,
+                                            bottom: 8,
                                           ),
-                                          child: CozyCard(
-                                            color:
-                                                scheme.surfaceContainerLowest,
-                                            padding: const EdgeInsets.symmetric(
-                                              horizontal: 14,
-                                              vertical: 12,
-                                            ),
-                                            child: Row(
-                                              children: [
-                                                Container(
-                                                  width: 8,
-                                                  height: 8,
-                                                  decoration: BoxDecoration(
-                                                    color: dotColor,
-                                                    shape: BoxShape.circle,
-                                                    boxShadow: [
-                                                      BoxShadow(
-                                                        color: dotColor
-                                                            .withValues(
-                                                              alpha: 0.45,
-                                                            ),
-                                                        blurRadius: 8,
-                                                      ),
-                                                    ],
-                                                  ),
+                                          child: Row(
+                                            children: [
+                                              Container(
+                                                width: 8,
+                                                height: 8,
+                                                decoration: BoxDecoration(
+                                                  color: dotColor,
+                                                  shape: BoxShape.circle,
                                                 ),
-                                                const SizedBox(width: 12),
-                                                Expanded(
-                                                  child: Column(
-                                                    crossAxisAlignment:
-                                                        CrossAxisAlignment
-                                                            .start,
-                                                    children: [
-                                                      Text(
-                                                        name,
-                                                        style: theme
-                                                            .textTheme
-                                                            .titleSmall
-                                                            ?.copyWith(
-                                                              fontWeight:
-                                                                  FontWeight
-                                                                      .w700,
-                                                            ),
-                                                      ),
-                                                      Text(
-                                                        level.label,
-                                                        style: theme
-                                                            .textTheme
-                                                            .labelSmall
-                                                            ?.copyWith(
-                                                              color: scheme
-                                                                  .onSurfaceVariant,
-                                                            ),
-                                                      ),
-                                                    ],
-                                                  ),
+                                              ),
+                                              const SizedBox(width: 12),
+                                              Expanded(
+                                                child: Column(
+                                                  crossAxisAlignment:
+                                                      CrossAxisAlignment.start,
+                                                  children: [
+                                                    Text(
+                                                      name,
+                                                      style: theme
+                                                          .textTheme
+                                                          .titleSmall,
+                                                    ),
+                                                    Text(
+                                                      level.label,
+                                                      style: theme
+                                                          .textTheme
+                                                          .labelSmall
+                                                          ?.copyWith(
+                                                            color: scheme
+                                                                .onSurfaceVariant,
+                                                          ),
+                                                    ),
+                                                  ],
                                                 ),
-                                                IconButton(
-                                                  tooltip:
-                                                      '${level.label} → ${level.nextInQuickCycle.label}',
-                                                  style: IconButton.styleFrom(
-                                                    tapTargetSize:
-                                                        MaterialTapTargetSize
-                                                            .shrinkWrap,
-                                                    minimumSize: Size.zero,
-                                                    padding:
-                                                        const EdgeInsets.all(4),
-                                                  ),
-                                                  onPressed: () =>
-                                                      StockListPage.cycleItemState(
-                                                        familyId: familyId,
-                                                        itemId: d.id,
-                                                        current: level,
-                                                      ),
-                                                  icon: Icon(
-                                                    Icons.add_circle_outline,
-                                                    color: scheme.primary,
-                                                  ),
+                                              ),
+                                              IconButton(
+                                                tooltip:
+                                                    '${level.label} → ${level.nextInQuickCycle.label}',
+                                                onPressed: () =>
+                                                    StockListPage.cycleItemState(
+                                                      familyId: familyId,
+                                                      itemId: d.id,
+                                                      current: level,
+                                                    ),
+                                                icon: Icon(
+                                                  Icons.add_circle_outline,
+                                                  color: scheme.primary,
                                                 ),
-                                              ],
-                                            ),
+                                              ),
+                                            ],
                                           ),
                                         );
                                       }),
-                                    const SizedBox(height: 8),
                                     Align(
                                       alignment: Alignment.centerLeft,
                                       child: TextButton(
@@ -834,13 +834,11 @@ class _HomeFamilyOverview extends StatelessWidget {
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 16),
+                            const SizedBox(height: 8),
                             InkWell(
-                              borderRadius: BorderRadius.circular(28),
+                              borderRadius: BorderRadius.circular(12),
                               onTap: onOpenNotes,
                               child: CozyCard(
-                                color: scheme.surfaceContainerHigh,
-                                padding: const EdgeInsets.all(22),
                                 child: Column(
                                   crossAxisAlignment: CrossAxisAlignment.start,
                                   children: [
@@ -853,11 +851,9 @@ class _HomeFamilyOverview extends StatelessWidget {
                                         const SizedBox(width: 10),
                                         Text(
                                           l10n.homeRecentNote,
-                                          style: theme.textTheme.titleMedium
-                                              ?.copyWith(
-                                                fontWeight: FontWeight.w800,
-                                                color: scheme.primary,
-                                              ),
+                                          style: context
+                                              .emphasizedTextTheme
+                                              .titleMedium,
                                         ),
                                       ],
                                     ),
@@ -871,60 +867,41 @@ class _HomeFamilyOverview extends StatelessWidget {
                                             ),
                                       )
                                     else ...[
-                                      CozyCard(
-                                        color: scheme.surfaceContainerLow,
-                                        padding: const EdgeInsets.all(18),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              noteDoc.data()['title']
-                                                      as String? ??
-                                                  l10n.homeUntitledNote,
-                                              style: theme.textTheme.titleSmall
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w800,
-                                                    color: scheme.primary,
-                                                  ),
+                                      Text(
+                                        noteDoc.data()['title'] as String? ??
+                                            l10n.homeUntitledNote,
+                                        style: context
+                                            .emphasizedTextTheme
+                                            .titleSmall,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Builder(
+                                        builder: (ctx) {
+                                          final noteStyle = theme
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: scheme.onSurfaceVariant,
+                                              );
+                                          final fs = noteStyle?.fontSize ?? 12;
+                                          final lh = noteStyle?.height ?? 1.45;
+                                          return SizedBox(
+                                            height: fs * lh * 4,
+                                            child: ClipRect(
+                                              child: Align(
+                                                alignment: Alignment.topLeft,
+                                                child: NoteMarkdownContent(
+                                                  text:
+                                                      noteDoc.data()['content']
+                                                          as String? ??
+                                                      '',
+                                                  textStyle: noteStyle,
+                                                  linkColor: scheme.primary,
+                                                ),
+                                              ),
                                             ),
-                                            const SizedBox(height: 8),
-                                            Builder(
-                                              builder: (ctx) {
-                                                final noteStyle = theme
-                                                    .textTheme
-                                                    .bodySmall
-                                                    ?.copyWith(
-                                                      color: scheme
-                                                          .onSurfaceVariant,
-                                                      height: 1.45,
-                                                    );
-                                                final fs =
-                                                    noteStyle?.fontSize ?? 12;
-                                                final lh =
-                                                    noteStyle?.height ?? 1.45;
-                                                return SizedBox(
-                                                  height: fs * lh * 4,
-                                                  child: ClipRect(
-                                                    child: Align(
-                                                      alignment:
-                                                          Alignment.topLeft,
-                                                      child: NoteMarkdownContent(
-                                                        text:
-                                                            noteDoc.data()['content']
-                                                                as String? ??
-                                                            '',
-                                                        textStyle: noteStyle,
-                                                        linkColor:
-                                                            scheme.primary,
-                                                      ),
-                                                    ),
-                                                  ),
-                                                );
-                                              },
-                                            ),
-                                          ],
-                                        ),
+                                          );
+                                        },
                                       ),
                                     ],
                                   ],
@@ -932,112 +909,66 @@ class _HomeFamilyOverview extends StatelessWidget {
                               ),
                             ),
                             if (featured != null) ...[
-                              const SizedBox(height: 16),
+                              const SizedBox(height: 8),
                               InkWell(
-                                borderRadius: BorderRadius.circular(28),
+                                borderRadius: BorderRadius.circular(12),
                                 onTap: onOpenRecipes,
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(28),
-                                  child: Stack(
+                                child: CozyCard(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
                                     children: [
-                                      Positioned.fill(
-                                        child: DecoratedBox(
-                                          decoration: BoxDecoration(
-                                            gradient: LinearGradient(
-                                              begin: Alignment.topCenter,
-                                              end: Alignment.bottomCenter,
-                                              colors: [
-                                                scheme.surfaceContainerHighest,
-                                                scheme.surfaceContainer,
-                                              ],
+                                      Chip(
+                                        label: Text(l10n.homeFeaturedRecipe),
+                                        backgroundColor:
+                                            scheme.tertiaryContainer,
+                                        labelStyle: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: scheme.onTertiaryContainer,
                                             ),
-                                          ),
-                                        ),
                                       ),
-                                      Padding(
-                                        padding: const EdgeInsets.all(22),
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Container(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 12,
-                                                    vertical: 6,
-                                                  ),
-                                              decoration: BoxDecoration(
-                                                color: scheme.tertiaryContainer,
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                              ),
-                                              child: Text(
-                                                l10n.homeFeaturedRecipe,
-                                                style: theme
-                                                    .textTheme
-                                                    .labelSmall
-                                                    ?.copyWith(
-                                                      color: scheme
-                                                          .onTertiaryContainer,
-                                                      fontWeight:
-                                                          FontWeight.w800,
-                                                      letterSpacing: 0.8,
-                                                    ),
-                                              ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        featured.titulo,
+                                        style: context
+                                            .emphasizedTextTheme
+                                            .headlineSmall,
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Icon(
+                                            Icons.schedule_rounded,
+                                            size: 18,
+                                            color: scheme.secondary,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            l10n.homeMinutes(
+                                              featured.tiempoMin,
                                             ),
-                                            const SizedBox(height: 12),
-                                            Text(
-                                              featured.titulo,
-                                              style: theme
-                                                  .textTheme
-                                                  .headlineSmall
-                                                  ?.copyWith(
-                                                    fontWeight: FontWeight.w800,
-                                                    color: scheme.onSurface,
-                                                  ),
-                                            ),
-                                            const SizedBox(height: 8),
-                                            Row(
-                                              children: [
-                                                Icon(
-                                                  Icons.schedule_rounded,
-                                                  size: 18,
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
                                                   color: scheme.secondary,
                                                 ),
-                                                const SizedBox(width: 6),
-                                                Text(
-                                                  l10n.homeMinutes(
-                                                    featured.tiempoMin,
-                                                  ),
-                                                  style: theme
-                                                      .textTheme
-                                                      .labelMedium
-                                                      ?.copyWith(
-                                                        color: scheme.secondary,
-                                                      ),
-                                                ),
-                                                const SizedBox(width: 16),
-                                                Icon(
-                                                  Icons.restaurant_menu_rounded,
-                                                  size: 18,
+                                          ),
+                                          const SizedBox(width: 16),
+                                          Icon(
+                                            Icons.restaurant_menu_rounded,
+                                            size: 18,
+                                            color: scheme.secondary,
+                                          ),
+                                          const SizedBox(width: 6),
+                                          Text(
+                                            l10n.homeServings(
+                                              featured.porciones,
+                                            ),
+                                            style: theme.textTheme.labelMedium
+                                                ?.copyWith(
                                                   color: scheme.secondary,
                                                 ),
-                                                const SizedBox(width: 6),
-                                                Text(
-                                                  l10n.homeServings(
-                                                    featured.porciones,
-                                                  ),
-                                                  style: theme
-                                                      .textTheme
-                                                      .labelMedium
-                                                      ?.copyWith(
-                                                        color: scheme.secondary,
-                                                      ),
-                                                ),
-                                              ],
-                                            ),
-                                          ],
-                                        ),
+                                          ),
+                                        ],
                                       ),
                                     ],
                                   ),
@@ -1070,23 +1001,18 @@ class _RevenueCatUiActions extends StatelessWidget {
     final l10n = context.l10n;
     final scheme = Theme.of(context).colorScheme;
     return CozyCard(
-      color: scheme.surfaceContainerLow,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
             l10n.revenueCatTitle,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: scheme.primary,
-            ),
+            style: context.emphasizedTextTheme.titleSmall,
           ),
           const SizedBox(height: 8),
           Text(
             l10n.revenueCatDescription,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: scheme.onSurfaceVariant,
-              height: 1.4,
             ),
           ),
           const SizedBox(height: 12),
@@ -1096,7 +1022,7 @@ class _RevenueCatUiActions extends StatelessWidget {
             onPressed: () =>
                 _presentPaywall(context, onRevenueCatStateMayHaveChanged),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
@@ -1180,38 +1106,46 @@ class _BillingStateCard extends StatelessWidget {
       _BillingUiStateType.error => l10n.billingRetry,
       _BillingUiStateType.empty => l10n.billingRefreshPlans,
     };
-    return CozyCard(
-      color: switch (state.type) {
-        _BillingUiStateType.available => scheme.primaryContainer,
-        _BillingUiStateType.error => scheme.errorContainer,
-        _BillingUiStateType.notConfigured => scheme.surfaceContainer,
-        _BillingUiStateType.empty => scheme.surfaceContainerHigh,
-      },
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: theme.textTheme.titleMedium?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
+    final Color? fill = switch (state.type) {
+      _BillingUiStateType.available => scheme.primaryContainer,
+      _BillingUiStateType.error => scheme.errorContainer,
+      _BillingUiStateType.notConfigured => null,
+      _BillingUiStateType.empty => scheme.surfaceContainerHigh,
+    };
+    final Color? onFill = switch (state.type) {
+      _BillingUiStateType.available => scheme.onPrimaryContainer,
+      _BillingUiStateType.error => scheme.onErrorContainer,
+      _BillingUiStateType.notConfigured ||
+      _BillingUiStateType.empty => null,
+    };
+    final content = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: context.emphasizedTextTheme.titleMedium?.copyWith(
+            color: onFill,
           ),
-          const SizedBox(height: 6),
-          Text(
-            message,
-            style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+        ),
+        const SizedBox(height: 6),
+        Text(
+          message,
+          style: theme.textTheme.bodyMedium?.copyWith(color: onFill),
+        ),
+        const SizedBox(height: 12),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: FilledButton.tonal(
+            onPressed: onRetry,
+            child: Text(ctaLabel),
           ),
-          const SizedBox(height: 12),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: FilledButton.tonal(
-              onPressed: onRetry,
-              child: Text(ctaLabel),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
+    if (state.type == _BillingUiStateType.empty) {
+      return CozyCard.hero(color: fill, child: content);
+    }
+    return CozyCard(color: fill, child: content);
   }
 }
 

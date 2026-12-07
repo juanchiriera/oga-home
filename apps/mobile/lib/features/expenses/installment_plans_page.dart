@@ -89,20 +89,21 @@ class _InstallmentPlansPageState extends State<InstallmentPlansPage> {
         .doc(familyId);
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final scheme = Theme.of(context).colorScheme;
+    final hPad = kSanctuaryScreenPadding(context);
     final viewed = widget.viewedMonthStart;
     final viewedKey = viewed == null
         ? null
         : expensePeriodKey(viewed.year, viewed.month);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Planes en cuotas'),
+      appBar: sanctuaryAppBar(
+        context,
+        title: 'Planes en cuotas',
         actions: [
           IconButton(
             tooltip: 'Nuevo plan',
-            onPressed: () => widget.host.createInstallmentPlan(
-              context: context,
-            ),
+            onPressed: () =>
+                widget.host.createInstallmentPlan(context: context),
             icon: const Icon(Icons.add_rounded),
           ),
         ],
@@ -110,29 +111,24 @@ class _InstallmentPlansPageState extends State<InstallmentPlansPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: TextField(
+            padding: EdgeInsets.fromLTRB(hPad.left, 8, hPad.right, 0),
+            child: SearchBar(
               controller: _searchController,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Buscar comercio, nota, categoría…',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchQuery.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Limpiar',
-                        onPressed: () => _searchController.clear(),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                isDense: true,
-              ),
+              hintText: 'Buscar comercio, nota, categoría…',
+              leading: const Icon(Icons.search_rounded),
+              trailing: [
+                if (_searchQuery.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Limpiar',
+                    onPressed: () => _searchController.clear(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+              ],
+              onChanged: (_) {},
             ),
           ),
           SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            contentPadding: EdgeInsets.symmetric(horizontal: hPad.left),
             title: const Text('Solo planes activos'),
             value: _onlyActive,
             onChanged: (v) => setState(() => _onlyActive = v),
@@ -168,15 +164,15 @@ class _InstallmentPlansPageState extends State<InstallmentPlansPage> {
                       if (aActive != bActive) {
                         return aActive ? -1 : 1;
                       }
-                      return _planTitle(a.data())
-                          .toLowerCase()
-                          .compareTo(_planTitle(b.data()).toLowerCase());
+                      return _planTitle(a.data()).toLowerCase().compareTo(
+                        _planTitle(b.data()).toLowerCase(),
+                      );
                     });
 
                     if (docs.isEmpty) {
                       return Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(24),
+                          padding: EdgeInsets.all(hPad.left + 8),
                           child: Text(
                             _onlyActive
                                 ? 'No hay planes activos.'
@@ -189,9 +185,15 @@ class _InstallmentPlansPageState extends State<InstallmentPlansPage> {
                       );
                     }
 
-                    return ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    return ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        hPad.left,
+                        0,
+                        hPad.right,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
                       itemCount: docs.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final doc = docs[index];
                         final t = doc.data();
@@ -202,8 +204,9 @@ class _InstallmentPlansPageState extends State<InstallmentPlansPage> {
                           t['currency'] as String?,
                           fallback: baseCurrency,
                         );
-                        final startParsed =
-                            parsePeriodKey(t['startPeriodKey'] as String?);
+                        final startParsed = parsePeriodKey(
+                          t['startPeriodKey'] as String?,
+                        );
                         final startLabel = startParsed == null
                             ? null
                             : ExpensesPageState.monthLabel(
@@ -222,67 +225,57 @@ class _InstallmentPlansPageState extends State<InstallmentPlansPage> {
                             : '$total × ${formatMoney(amount, currency, Localizations.localeOf(context))}'
                                   '${startLabel != null ? ' · desde $startLabel' : ''}';
 
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: CozyCard(
-                            color: scheme.surfaceContainer,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 4,
-                            ),
-                            child: StreamBuilder<
-                                QuerySnapshot<Map<String, dynamic>>>(
-                              stream: viewedKey == null
-                                  ? null
-                                  : familyRef
-                                      .collection('expenses')
-                                      .where(
-                                        'recurringTemplateId',
-                                        isEqualTo: doc.id,
-                                      )
-                                      .where(
-                                        'recurringPeriodKey',
-                                        isEqualTo: viewedKey,
-                                      )
-                                      .limit(1)
-                                      .snapshots(),
-                              builder: (context, expSnap) {
-                                int? viewedIndex;
-                                final expDoc = expSnap.data?.docs.firstOrNull;
-                                if (expDoc != null) {
-                                  viewedIndex =
-                                      expDoc.data()['installmentIndex'] as int?;
-                                }
-                                return ListTile(
-                                  title: Text(
-                                    _planTitle(t),
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    [
-                                      summary,
-                                      if (viewedIndex != null && total != null)
-                                        'En ${ExpensesPageState.monthLabel(viewed!)}: cuota $viewedIndex/$total',
-                                      if (!active) 'Inactivo',
-                                    ].join('\n'),
-                                  ),
-                                  trailing: active && uid != null
-                                      ? TextButton(
-                                          onPressed: () =>
-                                              widget.host.stopInstallmentPlan(
+                        return StreamBuilder<
+                          QuerySnapshot<Map<String, dynamic>>
+                        >(
+                          stream: viewedKey == null
+                              ? null
+                              : familyRef
+                                    .collection('expenses')
+                                    .where(
+                                      'recurringTemplateId',
+                                      isEqualTo: doc.id,
+                                    )
+                                    .where(
+                                      'recurringPeriodKey',
+                                      isEqualTo: viewedKey,
+                                    )
+                                    .limit(1)
+                                    .snapshots(),
+                          builder: (context, expSnap) {
+                            int? viewedIndex;
+                            final expDoc = expSnap.data?.docs.firstOrNull;
+                            if (expDoc != null) {
+                              viewedIndex =
+                                  expDoc.data()['installmentIndex'] as int?;
+                            }
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              title: Text(
+                                _planTitle(t),
+                                style: context.emphasizedTextTheme.titleMedium,
+                              ),
+                              subtitle: Text(
+                                [
+                                  summary,
+                                  if (viewedIndex != null && total != null)
+                                    'En ${ExpensesPageState.monthLabel(viewed!)}: cuota $viewedIndex/$total',
+                                  if (!active) 'Inactivo',
+                                ].join('\n'),
+                              ),
+                              trailing: active && uid != null
+                                  ? TextButton(
+                                      onPressed: () =>
+                                          widget.host.stopInstallmentPlan(
                                             context: context,
                                             familyId: familyId,
                                             templateRef: doc.reference,
                                           ),
-                                          child: const Text('Detener'),
-                                        )
-                                      : null,
-                                );
-                              },
-                            ),
-                          ),
+                                      child: const Text('Detener'),
+                                    )
+                                  : null,
+                            );
+                          },
                         );
                       },
                     );

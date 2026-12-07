@@ -33,44 +33,6 @@ class _SharedNoteEditorPageState extends State<SharedNoteEditorPage> {
   );
   bool _saving = false;
 
-  /// Bordes casi rectos: el tema global usa pastillas (radius 999) poco aptas
-  /// para bloques de texto largos.
-  InputDecoration _noteEditorFieldDecoration(
-    BuildContext context, {
-    String? labelText,
-    String? hintText,
-    bool alignLabelWithHint = false,
-  }) {
-    final scheme = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(25);
-    final outlineColor = scheme.outline;
-
-    OutlineInputBorder shape({Color? borderColor, double width = 1}) {
-      return OutlineInputBorder(
-        borderRadius: radius,
-        borderSide: BorderSide(
-          color: borderColor ?? outlineColor,
-          width: width,
-        ),
-      );
-    }
-
-    return InputDecoration(
-      labelText: labelText,
-      hintText: hintText,
-      alignLabelWithHint: alignLabelWithHint,
-      filled: true,
-      fillColor: scheme.surfaceContainerHighest,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-      border: shape(),
-      enabledBorder: shape(borderColor: outlineColor.withValues(alpha: 0.55)),
-      focusedBorder: shape(borderColor: scheme.primary, width: 2),
-      errorBorder: shape(borderColor: scheme.error),
-      focusedErrorBorder: shape(borderColor: scheme.error, width: 2),
-      disabledBorder: shape(borderColor: outlineColor.withValues(alpha: 0.35)),
-    );
-  }
-
   void _syncContentSelection() {
     final s = _contentController.selection;
     final len = _contentController.text.length;
@@ -153,17 +115,24 @@ class _SharedNoteEditorPageState extends State<SharedNoteEditorPage> {
     }
   }
 
+  String get _appBarTitle {
+    if (widget.noteRef == null) {
+      return 'Nueva nota';
+    }
+    final initial = widget.initialTitle.trim();
+    return initial.isEmpty ? 'Editar nota' : initial;
+  }
+
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
-    final appTitle = widget.noteRef == null ? 'Nueva nota' : 'Editar nota';
+    final screenPadding = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
-        title: appTitle,
+        title: _appBarTitle,
         actions: [
           IconButton(
             tooltip: 'Guardar',
@@ -183,9 +152,9 @@ class _SharedNoteEditorPageState extends State<SharedNoteEditorPage> {
       ),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
-          24,
-          MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-          24,
+          screenPadding.left,
+          16,
+          screenPadding.right,
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
@@ -219,8 +188,7 @@ class _SharedNoteEditorPageState extends State<SharedNoteEditorPage> {
             maxLines: 24,
             keyboardType: TextInputType.multiline,
             textCapitalization: TextCapitalization.sentences,
-            decoration: _noteEditorFieldDecoration(
-              context,
+            decoration: const InputDecoration(
               hintText:
                   'Podés escribir Markdown o usar la barra de arriba (negrita, listas, enlaces…)',
               alignLabelWithHint: true,

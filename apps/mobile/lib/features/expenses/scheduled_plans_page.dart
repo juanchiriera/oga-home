@@ -32,10 +32,12 @@ class _ScheduledPlansPageState extends State<ScheduledPlansPage> {
         .doc(familyId);
     final uid = FirebaseAuth.instance.currentUser?.uid;
     final scheme = Theme.of(context).colorScheme;
+    final hPad = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Gastos programados'),
+      appBar: sanctuaryAppBar(
+        context,
+        title: 'Gastos programados',
         actions: [
           IconButton(
             tooltip: 'Nuevo programado',
@@ -48,7 +50,7 @@ class _ScheduledPlansPageState extends State<ScheduledPlansPage> {
       body: Column(
         children: [
           SwitchListTile(
-            contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            contentPadding: EdgeInsets.symmetric(horizontal: hPad.left),
             title: const Text('Solo activos'),
             value: _onlyActive,
             onChanged: (v) => setState(() => _onlyActive = v),
@@ -75,38 +77,36 @@ class _ScheduledPlansPageState extends State<ScheduledPlansPage> {
                         child: Text('No se pudieron cargar los programados.'),
                       );
                     }
-                    final docs = (tplSnap.data?.docs ?? const [])
-                        .where((d) {
-                          final t = d.data();
-                          // Solo los que tienen día fijo (gastos programados UI).
-                          final day = t['dayOfMonth'];
-                          if (day is! int && day is! num) {
-                            return false;
-                          }
-                          if (_onlyActive &&
-                              (t['active'] as bool? ?? false) != true) {
-                            return false;
-                          }
-                          return true;
-                        })
-                        .toList();
+                    final docs = (tplSnap.data?.docs ?? const []).where((d) {
+                      final t = d.data();
+                      // Solo los que tienen día fijo (gastos programados UI).
+                      final day = t['dayOfMonth'];
+                      if (day is! int && day is! num) {
+                        return false;
+                      }
+                      if (_onlyActive &&
+                          (t['active'] as bool? ?? false) != true) {
+                        return false;
+                      }
+                      return true;
+                    }).toList();
                     docs.sort((a, b) {
                       final aActive = a.data()['active'] as bool? ?? false;
                       final bActive = b.data()['active'] as bool? ?? false;
                       if (aActive != bActive) {
                         return aActive ? -1 : 1;
                       }
-                      return scheduledPlanTitle(a.data())
-                          .toLowerCase()
-                          .compareTo(
-                            scheduledPlanTitle(b.data()).toLowerCase(),
-                          );
+                      return scheduledPlanTitle(
+                        a.data(),
+                      ).toLowerCase().compareTo(
+                        scheduledPlanTitle(b.data()).toLowerCase(),
+                      );
                     });
 
                     if (docs.isEmpty) {
                       return Center(
                         child: Padding(
-                          padding: const EdgeInsets.all(24),
+                          padding: EdgeInsets.all(hPad.left + 8),
                           child: Text(
                             _onlyActive
                                 ? 'No hay gastos programados activos.'
@@ -119,17 +119,22 @@ class _ScheduledPlansPageState extends State<ScheduledPlansPage> {
                       );
                     }
 
-                    return ListView.builder(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                    return ListView.separated(
+                      padding: EdgeInsets.fromLTRB(
+                        hPad.left,
+                        0,
+                        hPad.right,
+                        24 + MediaQuery.paddingOf(context).bottom,
+                      ),
                       itemCount: docs.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 8),
                       itemBuilder: (context, index) {
                         final doc = docs[index];
                         final t = doc.data();
                         final active = t['active'] as bool? ?? false;
                         final amountPending =
                             t['amountPending'] as bool? ?? false;
-                        final amount =
-                            (t['amount'] as num?)?.toDouble() ?? 0;
+                        final amount = (t['amount'] as num?)?.toDouble() ?? 0;
                         final dayRaw = t['dayOfMonth'];
                         final day = dayRaw is int
                             ? dayRaw
@@ -146,39 +151,28 @@ class _ScheduledPlansPageState extends State<ScheduledPlansPage> {
                                 Localizations.localeOf(context),
                               );
 
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: CozyCard(
-                            color: scheme.surfaceContainer,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 4,
-                            ),
-                            child: ListTile(
-                              title: Text(
-                                scheduledPlanTitle(t),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Text(
-                                [
-                                  'Día $day · $amountLabel',
-                                  if (!active) 'Inactivo',
-                                ].join('\n'),
-                              ),
-                              trailing: active && uid != null
-                                  ? TextButton(
-                                      onPressed: () =>
-                                          widget.host.stopScheduledExpense(
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(
+                            scheduledPlanTitle(t),
+                            style: context.emphasizedTextTheme.titleMedium,
+                          ),
+                          subtitle: Text(
+                            [
+                              'Día $day · $amountLabel',
+                              if (!active) 'Inactivo',
+                            ].join('\n'),
+                          ),
+                          trailing: active && uid != null
+                              ? TextButton(
+                                  onPressed: () =>
+                                      widget.host.stopScheduledExpense(
                                         context: context,
                                         templateRef: doc.reference,
                                       ),
-                                      child: const Text('Detener'),
-                                    )
-                                  : null,
-                            ),
-                          ),
+                                  child: const Text('Detener'),
+                                )
+                              : null,
                         );
                       },
                     );

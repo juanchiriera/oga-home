@@ -57,14 +57,14 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final padding = kSanctuaryScreenPadding(context);
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(context, title: 'Crear hogar'),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
-          24,
-          MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-          24,
+          padding.left,
+          16,
+          padding.right,
           32 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
@@ -104,12 +104,13 @@ class _CreateFamilyPageState extends State<CreateFamilyPage> {
             onPressed: _busy ? null : _submit,
             label: _busy ? 'Creando…' : 'Crear hogar',
             icon: Icons.home_work_rounded,
+            fullWidth: true,
           ),
           if (_error != null) ...[
             const SizedBox(height: 16),
             Text(
               _error!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
             ),
           ],
         ],

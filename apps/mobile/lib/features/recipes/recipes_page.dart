@@ -8,7 +8,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
 class RecipesPage extends StatefulWidget {
-  const RecipesPage({super.key});
+  const RecipesPage({super.key, this.isActive = true});
+
+  /// When false, the page is offstage in [MainShell]'s [IndexedStack].
+  final bool isActive;
 
   @override
   State<RecipesPage> createState() => _RecipesPageState();
@@ -38,12 +41,13 @@ class _RecipesPageState extends State<RecipesPage> {
         final familyId = userSnap.data!.data()?['activeFamilyId'] as String?;
         if (familyId == null || familyId.isEmpty) {
           return Scaffold(
-            extendBodyBehindAppBar: true,
-            appBar: sanctuaryAppBar(context),
-            body: SanctuaryScrollUnderAppBarFade(
-              child: Center(
+            appBar: sanctuaryAppBar(
+              context,
+              title: 'Recetas',
+            ),
+            body: Center(
                 child: Padding(
-                  padding: kSanctuaryScreenPadding,
+                  padding: kSanctuaryScreenPadding(context),
                   child: Text(
                     'Creá o elegí un hogar para ver recetas.',
                     textAlign: TextAlign.center,
@@ -51,7 +55,6 @@ class _RecipesPageState extends State<RecipesPage> {
                   ),
                 ),
               ),
-            ),
           );
         }
         final query = FirebaseFirestore.instance
@@ -66,108 +69,92 @@ class _RecipesPageState extends State<RecipesPage> {
           builder: (context, snap) {
             if (!snap.hasData) {
               return Scaffold(
-                extendBodyBehindAppBar: true,
-                appBar: sanctuaryAppBar(context),
-                body: const SanctuaryScrollUnderAppBarFade(
-                  child: Center(child: CircularProgressIndicator()),
+                appBar: sanctuaryAppBar(
+                  context,
+                  title: 'Recetas',
                 ),
+                body: const Center(child: CircularProgressIndicator()),
               );
             }
             final docs = snap.data!.docs;
-            final scheme = Theme.of(context).colorScheme;
+            final theme = Theme.of(context);
+            final scheme = theme.colorScheme;
+            final screenPadding = kSanctuaryScreenPadding(context);
 
             return Scaffold(
-              extendBodyBehindAppBar: true,
-              appBar: sanctuaryAppBar(context),
-              body: SanctuaryScrollUnderAppBarFade(
-                child: ListView(
-                  key: const PageStorageKey<String>('recipes-list'),
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    MediaQuery.paddingOf(context).top +
-                        kSanctuaryAppBarToolbarHeight +
-                        8,
-                    24,
-                    sanctuaryScrollBottomPadding(context),
-                  ),
-                  children: [
-                    Text(
-                      'Recetario',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Tu colección de inspiraciones culinarias y tradiciones familiares.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: ImportRecipeFromUrlButton(
-                        onPressed: () =>
-                            _importRecipeFromUrlFlow(context, familyId),
-                      ),
-                    ),
-                    _RecipesStatusBanner(snapshot: snap.data!),
-                    CozyCard(
-                      child: Text(
-                        'Guardá recetas con ingredientes, pasos y porciones.',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    if (docs.isEmpty)
-                      CozyCard(
-                        child: Text(
-                          'Todavía no hay recetas. Creá la primera.',
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                      ),
-                    ...docs.map((doc) {
-                      final data = doc.data();
-                      final draft = RecipeDraft.fromFirestore(data);
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 10),
-                        child: _RecipeCard(
-                          draft: draft,
-                          onToggleFavorite: () =>
-                              _toggleFavorite(familyId, doc.id, data),
-                          onEdit: () => _openEditor(
-                            context,
-                            familyId: familyId,
-                            recipeId: doc.id,
-                            initial: draft,
-                          ),
-                          onOpenPreview: () =>
-                              _openPreview(context, familyId, doc.id),
-                          onDelete: () =>
-                              _deleteRecipe(context, familyId, doc.id, draft),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
+              appBar: sanctuaryAppBar(
+                context,
+                title: 'Recetas',
               ),
-              floatingActionButton: Padding(
-                padding: EdgeInsets.only(
-                  bottom: sanctuaryFabBottomInset(context),
+              body: ListView(
+                key: const PageStorageKey<String>('recipes-list'),
+                padding: EdgeInsets.fromLTRB(
+                  screenPadding.left,
+                  16,
+                  screenPadding.right,
+                  sanctuaryScrollBottomPadding(context),
                 ),
-                child: FloatingActionButton.extended(
-                  onPressed: () => _openEditor(
-                    context,
-                    familyId: familyId,
-                    recipeId: null,
-                    initial: RecipeDraft.empty(),
+                children: [
+                  Text(
+                    'Tu colección de inspiraciones culinarias y tradiciones familiares.',
+                    style: theme.textTheme.bodyLarge?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
                   ),
-                  icon: const Icon(Icons.add_rounded),
-                  label: const Text('Nueva receta'),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: ImportRecipeFromUrlButton(
+                      onPressed: () =>
+                          _importRecipeFromUrlFlow(context, familyId),
+                    ),
+                  ),
+                  _RecipesStatusBanner(snapshot: snap.data!),
+                  if (docs.isEmpty) ...[
+                    const SizedBox(height: 16),
+                    CozyCard.hero(
+                      child: Text(
+                        'Todavía no hay recetas. Creá la primera.',
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ],
+                  if (docs.isNotEmpty) const SizedBox(height: 8),
+                  ...docs.map((doc) {
+                    final data = doc.data();
+                    final draft = RecipeDraft.fromFirestore(data);
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: _RecipeCard(
+                        draft: draft,
+                        onToggleFavorite: () =>
+                            _toggleFavorite(familyId, doc.id, data),
+                        onEdit: () => _openEditor(
+                          context,
+                          familyId: familyId,
+                          recipeId: doc.id,
+                          initial: draft,
+                        ),
+                        onOpenPreview: () =>
+                            _openPreview(context, familyId, doc.id),
+                        onDelete: () =>
+                            _deleteRecipe(context, familyId, doc.id, draft),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+              floatingActionButton: SanctuaryCreateFab(
+                heroTag: 'recipes_add_fab',
+                label: 'Agregar receta',
+                isActive: widget.isActive,
+                onPressed: () => _openEditor(
+                  context,
+                  familyId: familyId,
+                  recipeId: null,
+                  initial: RecipeDraft.empty(),
                 ),
               ),
             );
@@ -225,9 +212,6 @@ class _RecipesPageState extends State<RecipesPage> {
         builder: (ctx, setLocal) {
           final screenSize = MediaQuery.sizeOf(ctx);
           return AlertDialog(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-            ),
             insetPadding: const EdgeInsets.symmetric(
               horizontal: 12,
               vertical: 16,
@@ -543,6 +527,10 @@ class _RecipesPageState extends State<RecipesPage> {
             child: const Text('Cancelar'),
           ),
           FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+              foregroundColor: Theme.of(ctx).colorScheme.onError,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Eliminar'),
           ),
@@ -590,11 +578,14 @@ class RecipePreviewPage extends StatelessWidget {
         final resolvedFamilyId = familyId ?? activeFamilyId;
         if (resolvedFamilyId == null || resolvedFamilyId.isEmpty) {
           return Scaffold(
-            appBar: AppBar(title: const Text('Vista previa de receta')),
-            body: const Center(
+            appBar: sanctuaryAppBar(
+              context,
+              title: 'Vista previa de receta',
+            ),
+            body: Center(
               child: Padding(
-                padding: EdgeInsets.all(24),
-                child: Text(
+                padding: kSanctuaryScreenPadding(context),
+                child: const Text(
                   'No pudimos determinar el hogar para abrir esta receta.',
                   textAlign: TextAlign.center,
                 ),
@@ -611,21 +602,32 @@ class RecipePreviewPage extends StatelessWidget {
               .snapshots(includeMetadataChanges: true),
           builder: (context, recipeSnap) {
             if (!recipeSnap.hasData) {
-              return const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
+              return Scaffold(
+                appBar: sanctuaryAppBar(
+                  context,
+                  title: 'Vista previa de receta',
+                ),
+                body: const Center(child: CircularProgressIndicator()),
               );
             }
             final data = recipeSnap.data!.data();
             if (data == null) {
               return Scaffold(
-                appBar: AppBar(title: const Text('Vista previa de receta')),
+                appBar: sanctuaryAppBar(
+                  context,
+                  title: 'Vista previa de receta',
+                ),
                 body: const Center(
                   child: Text('La receta no existe o fue eliminada.'),
                 ),
               );
             }
             final draft = RecipeDraft.fromFirestore(data);
-            return _RecipePreviewScaffold(draft: draft);
+            return _RecipePreviewScaffold(
+              draft: draft,
+              familyId: resolvedFamilyId,
+              recipeId: recipeId,
+            );
           },
         );
       },
@@ -634,16 +636,28 @@ class RecipePreviewPage extends StatelessWidget {
 }
 
 class _RecipePreviewScaffold extends StatelessWidget {
-  const _RecipePreviewScaffold({required this.draft});
+  const _RecipePreviewScaffold({
+    required this.draft,
+    required this.familyId,
+    required this.recipeId,
+  });
 
   final RecipeDraft draft;
+  final String familyId;
+  final String recipeId;
 
   @override
   Widget build(BuildContext context) {
+    final screenPadding = kSanctuaryScreenPadding(context);
     return Scaffold(
-      appBar: AppBar(title: Text(draft.titulo)),
+      appBar: sanctuaryAppBar(context, title: draft.titulo),
       body: ListView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+        padding: EdgeInsets.fromLTRB(
+          screenPadding.left,
+          16,
+          screenPadding.right,
+          32,
+        ),
         children: [
           _RecipeEditorPreview(
             titulo: draft.titulo,
@@ -654,8 +668,35 @@ class _RecipePreviewScaffold extends StatelessWidget {
             porcionesRaw: draft.porciones.toString(),
             tagsRaw: draft.tags.join(', '),
             favorita: draft.favorita,
+            showTitle: false,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            onPressed: () => _RecipesPageState._openEditor(
+              context,
+              familyId: familyId,
+              recipeId: recipeId,
+              initial: draft,
+            ),
+            icon: const Icon(Icons.edit_outlined, size: 20),
+            label: const Text('Editar'),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () async {
+              await _RecipesPageState._deleteRecipe(
+                context,
+                familyId,
+                recipeId,
+                draft,
+              );
+              if (context.mounted) {
+                Navigator.of(context).maybePop();
+              }
+            },
+            icon: const Icon(Icons.delete_outline_rounded, size: 20),
+            label: const Text('Eliminar'),
+          ),
         ],
       ),
     );
@@ -742,6 +783,7 @@ class _RecipeEditorPreview extends StatelessWidget {
     required this.porcionesRaw,
     required this.tagsRaw,
     required this.favorita,
+    this.showTitle = true,
   });
 
   final String titulo;
@@ -752,11 +794,13 @@ class _RecipeEditorPreview extends StatelessWidget {
   final String porcionesRaw;
   final String tagsRaw;
   final bool favorita;
+  final bool showTitle;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
     final ingredientes = RecipeDraft.parseMultiline(ingredientesRaw);
     final pasos = RecipeDraft.parseMultiline(pasosRaw);
     final tags = RecipeDraft.parseTags(tagsRaw);
@@ -765,20 +809,17 @@ class _RecipeEditorPreview extends StatelessWidget {
     final title = titulo.trim().isEmpty ? 'Sin título' : titulo.trim();
     final desc = descripcion.trim();
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (showTitle)
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Expanded(
                 child: Text(
                   title,
-                  style: theme.textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: emphasized.titleLarge,
                 ),
               ),
               if (favorita)
@@ -792,95 +833,100 @@ class _RecipeEditorPreview extends StatelessWidget {
                 ),
             ],
           ),
-          if (desc.isNotEmpty) ...[
-            const SizedBox(height: 8),
-            Text(
-              desc,
-              style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+        if (!showTitle && favorita) ...[
+          Icon(
+            Icons.favorite_rounded,
+            color: scheme.error,
+            size: 22,
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (desc.isNotEmpty) ...[
+          if (showTitle) const SizedBox(height: 8),
+          Text(
+            desc,
+            style: theme.textTheme.bodyLarge?.copyWith(
+              color: scheme.onSurfaceVariant,
             ),
-          ],
-          if (tiempo > 0 || porciones > 0) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                if (tiempo > 0) _PreviewChip(label: '$tiempo min'),
-                if (porciones > 0) _PreviewChip(label: '$porciones porciones'),
-              ],
-            ),
-          ],
-          if (ingredientes.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              'Ingredientes',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+          ),
+        ],
+        if (tiempo > 0 || porciones > 0) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (tiempo > 0) _PreviewChip(label: '$tiempo min'),
+              if (porciones > 0) _PreviewChip(label: '$porciones porciones'),
+            ],
+          ),
+        ],
+        if (ingredientes.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Ingredientes',
+            style: emphasized.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          ...ingredientes.map(
+            (line) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('· ', style: theme.textTheme.bodyMedium),
+                  Expanded(
+                    child: Text(line, style: theme.textTheme.bodyMedium),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(height: 6),
-            ...ingredientes.map(
-              (line) => Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('· ', style: theme.textTheme.bodyMedium),
-                    Expanded(
-                      child: Text(line, style: theme.textTheme.bodyMedium),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-          if (pasos.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            Text(
-              'Proceso',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 6),
-            ...pasos.asMap().entries.map((e) {
-              final i = e.key + 1;
-              final line = e.value;
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 8),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(
-                      width: 24,
-                      child: Text(
-                        '$i.',
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          fontWeight: FontWeight.w600,
-                          color: scheme.primary,
-                        ),
+          ),
+        ],
+        if (pasos.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          Text(
+            'Proceso',
+            style: emphasized.titleMedium,
+          ),
+          const SizedBox(height: 6),
+          ...pasos.asMap().entries.map((e) {
+            final i = e.key + 1;
+            final line = e.value;
+            return Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 24,
+                    child: Text(
+                      '$i.',
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: scheme.primary,
                       ),
                     ),
-                    Expanded(
-                      child: Text(line, style: theme.textTheme.bodyMedium),
-                    ),
-                  ],
-                ),
-              );
-            }),
-          ],
-          if (tags.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: tags
-                  .map((t) => _PreviewChip(label: '#$t'))
-                  .toList(growable: false),
-            ),
-          ],
+                  ),
+                  Expanded(
+                    child: Text(line, style: theme.textTheme.bodyMedium),
+                  ),
+                ],
+              ),
+            );
+          }),
         ],
-      ),
+        if (tags.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: tags
+                .map((t) => _PreviewChip(label: '#$t'))
+                .toList(growable: false),
+          ),
+        ],
+      ],
     );
   }
 }
@@ -898,7 +944,7 @@ class _PreviewChip extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         label,
@@ -932,11 +978,10 @@ class _RecipeCard extends StatelessWidget {
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(12),
         onTap: onOpenPreview,
         child: CozyCard(
-          color: scheme.surfaceContainerLowest,
-          padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 8, 16),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -946,9 +991,7 @@ class _RecipeCard extends StatelessWidget {
                   children: [
                     Text(
                       draft.titulo,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: context.emphasizedTextTheme.titleMedium,
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -1024,8 +1067,8 @@ class _MetaChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: scheme.surfaceContainerHighest,
-        borderRadius: BorderRadius.circular(999),
+        color: scheme.surfaceContainer,
+        borderRadius: BorderRadius.circular(8),
       ),
       child: Text(
         label,
@@ -1052,9 +1095,9 @@ class ImportRecipeFromUrlButton extends StatelessWidget {
       child: Semantics(
         button: true,
         label: accessibilityLabel,
-        child: FilledButton.icon(
+        child: OutlinedButton.icon(
           onPressed: onPressed,
-          icon: const Icon(Icons.link_rounded),
+          icon: const Icon(Icons.link_rounded, size: 20),
           label: const Text(buttonText),
         ),
       ),
@@ -1097,9 +1140,8 @@ class _RecipesStatusBanner extends StatelessWidget {
                   children: [
                     Text(
                       status.label,
-                      style: theme.textTheme.labelLarge?.copyWith(
+                      style: context.emphasizedTextTheme.labelLarge?.copyWith(
                         color: tone,
-                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     Text(

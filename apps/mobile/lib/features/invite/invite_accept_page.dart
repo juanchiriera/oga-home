@@ -58,59 +58,56 @@ class _InviteAcceptPageState extends State<InviteAcceptPage> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
+    final padding = kSanctuaryScreenPadding(context);
     final shortToken = widget.token.isEmpty
         ? '—'
         : '${widget.token.substring(0, widget.token.length > 8 ? 8 : widget.token.length)}…';
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(context, title: 'Invitación'),
-      body: Padding(
+      body: ListView(
         padding: EdgeInsets.fromLTRB(
-          24,
-          MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-          24,
+          padding.left,
+          16,
+          padding.right,
           24 + MediaQuery.paddingOf(context).bottom,
         ),
-        child: ListView(
-          children: [
-            CozyCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Unite al hogar',
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      color: scheme.primary,
-                      fontWeight: FontWeight.w700,
-                    ),
+        children: [
+          CozyCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Unite al hogar',
+                  style: emphasized.titleLarge?.copyWith(
+                    color: scheme.onSurface,
                   ),
-                  const SizedBox(height: 8),
-                  Text(
-                    'Código de invitación: $shortToken',
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 24),
-            CozyPrimaryButton(
-              onPressed: (_busy || widget.token.isEmpty) ? null : _accept,
-              label: _busy ? 'Procesando…' : 'Unirme al hogar',
-              icon: Icons.group_add_rounded,
-            ),
-            if (_message != null) ...[
-              const SizedBox(height: 16),
-              Text(
-                _message!,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: scheme.error,
                 ),
-              ),
-            ],
+                const SizedBox(height: 8),
+                Text(
+                  'Código de invitación: $shortToken',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 24),
+          CozyPrimaryButton(
+            onPressed: (_busy || widget.token.isEmpty) ? null : _accept,
+            label: _busy ? 'Procesando…' : 'Unirme al hogar',
+            icon: Icons.group_add_rounded,
+            fullWidth: true,
+          ),
+          if (_message != null) ...[
+            const SizedBox(height: 16),
+            Text(
+              _message!,
+              style: theme.textTheme.bodyMedium?.copyWith(color: scheme.error),
+            ),
           ],
-        ),
+        ],
       ),
     );
   }

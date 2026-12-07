@@ -57,12 +57,14 @@ dependencies:
   intl: ^0.20.2
   markdown: ^7.3.1
   share_plus: ^10.1.4
+  # Needed as a regular dependency: release builds register the Android plugin
+  # in GeneratedPluginRegistrant but exclude pubspec dev_dependencies.
+  flutter_native_splash: ^2.4.7
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_launcher_icons: ^0.14.4
-  flutter_native_splash: ^2.4.7
 
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is

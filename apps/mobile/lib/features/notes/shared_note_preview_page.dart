@@ -23,12 +23,12 @@ class SharedNotePreviewPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final theme = Theme.of(context);
+    final screenPadding = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
-        title: 'Vista previa',
+        title: title,
         actions: [
           IconButton(
             tooltip: 'Editar',
@@ -56,41 +56,24 @@ class SharedNotePreviewPage extends StatelessWidget {
       ),
       body: Scrollbar(
         thumbVisibility: true,
-        child: CustomScrollView(
-          slivers: [
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(
-                24,
-                MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-                24,
-                24 + MediaQuery.paddingOf(context).bottom,
-              ),
-              sliver: SliverToBoxAdapter(
-                child: Semantics(
-                  container: true,
-                  label: 'Contenido de la nota',
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Text(
-                        title,
-                        style: theme.textTheme.headlineSmall?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      NoteMarkdownContent(
-                        text: content,
-                        textStyle: theme.textTheme.bodyLarge?.copyWith(
-                          color: scheme.onSurface,
-                          height: 1.45,
-                        ),
-                        linkColor: scheme.primary,
-                      ),
-                    ],
-                  ),
+        child: ListView(
+          padding: EdgeInsets.fromLTRB(
+            screenPadding.left,
+            16,
+            screenPadding.right,
+            24 + MediaQuery.paddingOf(context).bottom,
+          ),
+          children: [
+            Semantics(
+              container: true,
+              label: 'Contenido de la nota',
+              child: NoteMarkdownContent(
+                text: content,
+                textStyle: theme.textTheme.bodyLarge?.copyWith(
+                  color: scheme.onSurface,
+                  height: 1.45,
                 ),
+                linkColor: scheme.primary,
               ),
             ),
           ],

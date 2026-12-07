@@ -23,13 +23,14 @@ class FamilyLinksPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
+    final screenPadding = kSanctuaryScreenPadding(context);
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       return const Scaffold(body: Center(child: Text('Sin sesión')));
     }
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(context, title: 'Enlaces útiles'),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
@@ -42,8 +43,17 @@ class FamilyLinksPage extends StatelessWidget {
           }
           final familyId = userSnap.data!.data()?['activeFamilyId'] as String?;
           if (familyId == null || familyId.isEmpty) {
-            return const Center(
-              child: Text('Creá o elegí un hogar para gestionar enlaces.'),
+            return Center(
+              child: Padding(
+                padding: screenPadding,
+                child: Text(
+                  'Creá o elegí un hogar para gestionar enlaces.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
             );
           }
 
@@ -62,32 +72,20 @@ class FamilyLinksPage extends StatelessWidget {
               if (docs.isEmpty) {
                 return ListView(
                   padding: EdgeInsets.fromLTRB(
-                    24,
-                    MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-                    24,
+                    screenPadding.left,
+                    16,
+                    screenPadding.right,
                     28 + MediaQuery.paddingOf(context).bottom,
                   ),
                   children: [
-                    CozyCard(
-                      child: Row(
-                        children: [
-                          Icon(Icons.bookmark_outline, color: scheme.secondary),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Text(
-                              'Guarda enlaces utiles del hogar. La URL debe empezar con https:// y la nota es opcional.',
-                              style: theme.textTheme.bodyMedium?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ),
-                        ],
+                    Text(
+                      'Guarda enlaces utiles del hogar. La URL debe empezar con https:// y la nota es opcional.',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
-                    const SizedBox(height: 14),
-                    CozyCard(
-                      color: scheme.surfaceContainerLowest,
-                      padding: const EdgeInsets.all(18),
+                    const SizedBox(height: 16),
+                    CozyCard.hero(
                       child: Column(
                         children: [
                           Icon(
@@ -98,9 +96,7 @@ class FamilyLinksPage extends StatelessWidget {
                           const SizedBox(height: 10),
                           Text(
                             'Todavia no hay enlaces.',
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w700,
-                            ),
+                            style: emphasized.titleMedium,
                           ),
                           const SizedBox(height: 6),
                           Text(
@@ -116,138 +112,54 @@ class FamilyLinksPage extends StatelessWidget {
                 );
               }
 
-              return ListView(
+              return ListView.separated(
                 padding: EdgeInsets.fromLTRB(
-                  24,
-                  MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-                  24,
-                  28 + MediaQuery.paddingOf(context).bottom,
+                  screenPadding.left,
+                  16,
+                  screenPadding.right,
+                  88 + MediaQuery.paddingOf(context).bottom,
                 ),
-                children: [
-                  CozyCard(
-                    child: Row(
-                      children: [
-                        Icon(Icons.link_rounded, color: scheme.secondary),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Text(
-                            'Coleccion familiar de enlaces seguros (HTTPS) con nota opcional.',
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  ...docs.map((doc) {
-                    final data = doc.data();
-                    final title = (data['title'] as String?)?.trim() ?? '';
-                    final url = (data['url'] as String?)?.trim() ?? '';
-                    final note = (data['note'] as String?)?.trim() ?? '';
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: CozyCard(
-                        color: scheme.surfaceContainerLowest,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
-                        ),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: scheme.secondaryContainer,
-                              child: Icon(
-                                Icons.link_rounded,
-                                color: scheme.secondary,
-                                size: 18,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () => unawaited(
-                                  _tryOpenFamilyLink(context, url),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      title.isEmpty
-                                          ? _displayHost(url)
-                                          : title,
-                                      style: theme.textTheme.titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      url,
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(
-                                            color: scheme.primary,
-                                          ),
-                                    ),
-                                    if (note.isNotEmpty) ...[
-                                      const SizedBox(height: 8),
-                                      Text(
-                                        note,
-                                        style: theme.textTheme.bodyMedium
-                                            ?.copyWith(
-                                              color: scheme.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
-                            PopupMenuButton<String>(
-                              onSelected: (action) async {
-                                if (action == 'edit') {
-                                  await _upsertLink(
-                                    context: context,
-                                    familyId: familyId,
-                                    linkId: doc.id,
-                                    initialTitle: title,
-                                    initialUrl: url,
-                                    initialNote: note,
-                                  );
-                                } else if (action == 'delete') {
-                                  await linksRef.doc(doc.id).delete();
-                                }
-                              },
-                              itemBuilder: (context) => const [
-                                PopupMenuItem(
-                                  value: 'edit',
-                                  child: Text('Editar'),
-                                ),
-                                PopupMenuItem(
-                                  value: 'delete',
-                                  child: Text('Eliminar'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
+                itemCount: docs.length + 1,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (context, index) {
+                  if (index == 0) {
+                    return Text(
+                      'Coleccion familiar de enlaces seguros (HTTPS) con nota opcional.',
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        color: scheme.onSurfaceVariant,
                       ),
                     );
-                  }),
-                ],
+                  }
+                  final doc = docs[index - 1];
+                  final data = doc.data();
+                  final title = (data['title'] as String?)?.trim() ?? '';
+                  final url = (data['url'] as String?)?.trim() ?? '';
+                  final note = (data['note'] as String?)?.trim() ?? '';
+                  return _FamilyLinkListTile(
+                    title: title.isEmpty ? _displayHost(url) : title,
+                    url: url,
+                    note: note,
+                    onOpen: () => unawaited(_tryOpenFamilyLink(context, url)),
+                    onEdit: () => _upsertLink(
+                      context: context,
+                      familyId: familyId,
+                      linkId: doc.id,
+                      initialTitle: title,
+                      initialUrl: url,
+                      initialNote: note,
+                    ),
+                    onDelete: () => linksRef.doc(doc.id).delete(),
+                  );
+                },
               );
             },
           );
         },
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: SanctuaryCreateFab(
+        heroTag: 'family_links_add_fab',
+        label: 'Agregar enlace',
         onPressed: () => _upsertLink(context: context),
-        icon: const Icon(Icons.add_rounded),
-        label: const Text('Agregar'),
       ),
     );
   }
@@ -427,5 +339,95 @@ class FamilyLinksPage extends StatelessWidget {
       return 'Enlace util';
     }
     return uri.host;
+  }
+}
+
+class _FamilyLinkListTile extends StatelessWidget {
+  const _FamilyLinkListTile({
+    required this.title,
+    required this.url,
+    required this.note,
+    required this.onOpen,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final String title;
+  final String url;
+  final String note;
+  final VoidCallback onOpen;
+  final VoidCallback onEdit;
+  final Future<void> Function() onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 16,
+                backgroundColor: scheme.secondaryContainer,
+                child: Icon(
+                  Icons.link_rounded,
+                  color: scheme.onSecondaryContainer,
+                  size: 18,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title, style: emphasized.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(
+                      url,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.primary,
+                        decoration: TextDecoration.underline,
+                        decorationColor: scheme.primary,
+                      ),
+                    ),
+                    if (note.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        note,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              PopupMenuButton<String>(
+                onSelected: (action) async {
+                  if (action == 'edit') {
+                    onEdit();
+                  } else if (action == 'delete') {
+                    await onDelete();
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Editar')),
+                  PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

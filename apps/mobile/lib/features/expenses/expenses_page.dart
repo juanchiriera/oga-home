@@ -104,10 +104,7 @@ Future<void> fillScheduledExpenseAmountDialog({
                 decoration: const InputDecoration(labelText: 'Moneda *'),
                 items: availableCurrencies
                     .map(
-                      (c) => DropdownMenuItem<String>(
-                        value: c,
-                        child: Text(c),
-                      ),
+                      (c) => DropdownMenuItem<String>(value: c, child: Text(c)),
                     )
                     .toList(),
                 onChanged: (v) {
@@ -155,11 +152,7 @@ Future<void> fillScheduledExpenseAmountDialog({
   if (parsed == null) {
     return;
   }
-  final occurredAt = scheduledOccurredAt(
-    parsed.year,
-    parsed.month,
-    dayOfMonth,
-  );
+  final occurredAt = scheduledOccurredAt(parsed.year, parsed.month, dayOfMonth);
 
   final paymentMethodId = template['paymentMethodId'] as String? ?? '';
   String mType = PaymentMethodTypes.other;
@@ -209,9 +202,9 @@ Future<void> fillScheduledExpenseAmountDialog({
   if (!context.mounted) {
     return;
   }
-  ScaffoldMessenger.of(context).showSnackBar(
-    SnackBar(content: Text('Monto cargado para $title.')),
-  );
+  ScaffoldMessenger.of(
+    context,
+  ).showSnackBar(SnackBar(content: Text('Monto cargado para $title.')));
 }
 
 List<String> accountExpenseCurrenciesFromUserData(
@@ -249,59 +242,49 @@ class ExpensesPageState extends State<ExpensesPage> {
     }
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
+        title: 'Gastos',
         actions: [
-          TextButton.icon(
+          IconButton(
+            tooltip: 'Escanear ticket',
             onPressed: () => launchExpenseImportFlow(context),
-            icon: const Icon(Icons.document_scanner_outlined, size: 20),
-            label: const Text('Escanear ticket'),
-            style: TextButton.styleFrom(
-              foregroundColor: Theme.of(context).colorScheme.secondary,
-            ),
+            icon: const Icon(Icons.document_scanner_outlined, size: 24),
           ),
         ],
       ),
-      body: SanctuaryScrollUnderAppBarFade(
-        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .snapshots(),
-          builder: (context, userSnap) {
-            if (userSnap.connectionState == ConnectionState.waiting) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (userSnap.hasError) {
-              return _ErrorState(
-                onRetry: () => setState(() {}),
-                message: 'No se pudo cargar el hogar activo.',
-              );
-            }
-            final familyId =
-                userSnap.data?.data()?['activeFamilyId'] as String?;
-            if (familyId == null || familyId.isEmpty) {
-              return const Center(
-                child: Text('Creá o elegí un hogar para registrar gastos.'),
-              );
-            }
-            return _ExpensesContent(
-              familyId: familyId,
-              isActive: widget.isActive,
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .snapshots(),
+        builder: (context, userSnap) {
+          if (userSnap.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (userSnap.hasError) {
+            return _ErrorState(
+              onRetry: () => setState(() {}),
+              message: 'No se pudo cargar el hogar activo.',
             );
-          },
-        ),
+          }
+          final familyId = userSnap.data?.data()?['activeFamilyId'] as String?;
+          if (familyId == null || familyId.isEmpty) {
+            return const Center(
+              child: Text('Creá o elegí un hogar para registrar gastos.'),
+            );
+          }
+          return _ExpensesContent(
+            familyId: familyId,
+            isActive: widget.isActive,
+          );
+        },
       ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(
-          bottom: 72 + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: FloatingActionButton.extended(
-          onPressed: () => _pickExpenseCreationFlow(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Agregar gasto'),
-        ),
+      floatingActionButton: SanctuaryCreateFab(
+        heroTag: 'expenses_add_fab',
+        label: 'Agregar gasto',
+        isActive: widget.isActive,
+        onPressed: () => _pickExpenseCreationFlow(context),
       ),
     );
   }
@@ -311,17 +294,23 @@ class ExpensesPageState extends State<ExpensesPage> {
       context: context,
       showDragHandle: true,
       builder: (ctx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        child: ListView(
+          shrinkWrap: true,
           children: [
             ListTile(
               leading: const Icon(Icons.receipt_long_outlined),
-              title: const Text('Gasto puntual'),
+              title: Text(
+                'Gasto puntual',
+                style: ctx.emphasizedTextTheme.titleMedium,
+              ),
               onTap: () => Navigator.pop(ctx, 'single'),
             ),
             ListTile(
               leading: const Icon(Icons.event_repeat_outlined),
-              title: const Text('Gasto programado'),
+              title: Text(
+                'Gasto programado',
+                style: ctx.emphasizedTextTheme.titleMedium,
+              ),
               subtitle: const Text(
                 'Débito fijo mensual; podés cargar el monto cuando se sepa',
               ),
@@ -329,7 +318,10 @@ class ExpensesPageState extends State<ExpensesPage> {
             ),
             ListTile(
               leading: const Icon(Icons.calendar_view_month_outlined),
-              title: const Text('Plan en cuotas'),
+              title: Text(
+                'Plan en cuotas',
+                style: ctx.emphasizedTextTheme.titleMedium,
+              ),
               subtitle: const Text(
                 'Se genera un gasto por mes hasta completar las cuotas',
               ),
@@ -833,7 +825,9 @@ class ExpensesPageState extends State<ExpensesPage> {
         final i = missing[j];
         final periodKey = periods[i];
         final index = i + 1;
-        final ref = expensesCol.doc(installmentExpenseId(templateId, periodKey));
+        final ref = expensesCol.doc(
+          installmentExpenseId(templateId, periodKey),
+        );
         final payload = <String, dynamic>{
           'amount': amount,
           'currency': currency,
@@ -1374,20 +1368,27 @@ class ExpensesPageState extends State<ExpensesPage> {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar gasto'),
-        content: const Text('Esta accion no se puede deshacer.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: const Text('Eliminar gasto'),
+          content: const Text('Esta accion no se puede deshacer.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true) {
       return;
@@ -1593,22 +1594,29 @@ class ExpensesPageState extends State<ExpensesPage> {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar método'),
-        content: const Text(
-          'Los gastos que lo usaban seguirán mostrando el método por ID.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: const Text('Eliminar método'),
+          content: const Text(
+            'Los gastos que lo usaban seguirán mostrando el método por ID.',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        );
+      },
     );
     if (confirmed != true) {
       return;
@@ -1663,10 +1671,7 @@ class ExpensesPageState extends State<ExpensesPage> {
         familyId: familyId,
         templateId: doc.id,
         amount: amount,
-        currency: normalizeCurrency(
-          t['currency'] as String?,
-          fallback: 'ARS',
-        ),
+        currency: normalizeCurrency(t['currency'] as String?, fallback: 'ARS'),
         categoryKey: t['categoryKey'] as String? ?? 'other',
         paymentMethodId: paymentMethodId,
         status: ExpenseLifecycle.statusForPaymentMethodType(mType),
@@ -1686,23 +1691,30 @@ class ExpensesPageState extends State<ExpensesPage> {
   }) async {
     final go = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Cancelar plan'),
-        content: const Text(
-          'Se detienen las cuotas futuras. Los gastos de este mes '
-          'y anteriores se mantienen.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Volver'),
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: const Text('Cancelar plan'),
+          content: const Text(
+            'Se detienen las cuotas futuras. Los gastos de este mes '
+            'y anteriores se mantienen.',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Detener plan'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Volver'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Detener plan'),
+            ),
+          ],
+        );
+      },
     );
     if (go != true || !context.mounted) {
       return;
@@ -1741,9 +1753,9 @@ class ExpensesPageState extends State<ExpensesPage> {
       if (!context.mounted) {
         return;
       }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Plan detenido.')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Plan detenido.')));
     } catch (_) {
       if (!context.mounted) {
         return;
@@ -2151,22 +2163,29 @@ class ExpensesPageState extends State<ExpensesPage> {
   }) async {
     final go = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Detener programado'),
-        content: const Text(
-          'No se generarán más cargos. Los gastos ya cargados se mantienen.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Volver'),
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: const Text('Detener programado'),
+          content: const Text(
+            'No se generarán más cargos. Los gastos ya cargados se mantienen.',
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Detener'),
-          ),
-        ],
-      ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Volver'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Detener'),
+            ),
+          ],
+        );
+      },
     );
     if (go != true || !context.mounted) {
       return;
@@ -2187,9 +2206,7 @@ class ExpensesPageState extends State<ExpensesPage> {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se pudo detener. Probá de nuevo.'),
-        ),
+        const SnackBar(content: Text('No se pudo detener. Probá de nuevo.')),
       );
     }
   }
@@ -2248,9 +2265,7 @@ class ExpensesPageState extends State<ExpensesPage> {
       return;
     }
     final dayRaw = template['dayOfMonth'];
-    final dayOfMonth = dayRaw is int
-        ? dayRaw
-        : (dayRaw as num).toInt();
+    final dayOfMonth = dayRaw is int ? dayRaw : (dayRaw as num).toInt();
     final periodKey = expensePeriodKey(now.year, now.month);
     final startPeriodKey = template['startPeriodKey'] as String?;
     if (startPeriodKey != null &&
@@ -2329,10 +2344,7 @@ class ExpensesPageState extends State<ExpensesPage> {
 }
 
 class _ExpensesContent extends StatefulWidget {
-  const _ExpensesContent({
-    required this.familyId,
-    required this.isActive,
-  });
+  const _ExpensesContent({required this.familyId, required this.isActive});
 
   final String familyId;
   final bool isActive;
@@ -2555,31 +2567,24 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                 }
 
                 final scheme = Theme.of(context).colorScheme;
+                final emphasized = context.emphasizedTextTheme;
+                final hPad = kSanctuaryScreenPadding(context);
                 final state = context
                     .findAncestorStateOfType<ExpensesPageState>();
 
                 return ListView(
                   padding: EdgeInsets.fromLTRB(
-                    24,
-                    MediaQuery.paddingOf(context).top +
-                        kSanctuaryAppBarToolbarHeight +
-                        8,
-                    24,
+                    hPad.left,
+                    16,
+                    hPad.right,
                     sanctuaryScrollBottomPadding(context),
                   ),
                   children: [
-                    Text(
-                      'Gastos y finanzas',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
-                    ),
+                    Text('Gastos y finanzas', style: emphasized.titleLarge),
                     const SizedBox(height: 6),
                     Text(
                       'Seguí el ritmo del mes y registrá cada movimiento.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                         color: scheme.onSurfaceVariant,
                         height: 1.45,
                       ),
@@ -2593,10 +2598,22 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                           icon: const Icon(Icons.chevron_left_rounded),
                         ),
                         Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _pickViewedMonth(context),
-                            icon: const Icon(Icons.calendar_month_outlined),
-                            label: Text(_monthLabel(viewedMonthStart)),
+                          child: Center(
+                            child: FilterChip(
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: BorderRadius.all(
+                                  Radius.circular(8),
+                                ),
+                              ),
+                              selected: true,
+                              showCheckmark: false,
+                              avatar: const Icon(
+                                Icons.calendar_month_outlined,
+                                size: 18,
+                              ),
+                              label: Text(_monthLabel(viewedMonthStart)),
+                              onSelected: (_) => _pickViewedMonth(context),
+                            ),
                           ),
                         ),
                         IconButton(
@@ -2617,36 +2634,27 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                       ),
                     const SizedBox(height: 20),
                     CozyCard(
-                      color: scheme.surfaceContainerLow,
-                      padding: const EdgeInsets.all(22),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Total de ${_monthLabel(viewedMonthStart)}',
                             style: Theme.of(context).textTheme.labelLarge
-                                ?.copyWith(
-                                  color: scheme.secondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
+                                ?.copyWith(color: scheme.secondary),
                           ),
                           const SizedBox(height: 8),
                           if (monthlyEffectiveByCurrency.isEmpty)
                             Text(
                               'Sin movimientos en ${_monthLabel(viewedMonthStart)}',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w700),
+                              style: emphasized.titleMedium,
                             )
                           else
                             ...formatTotalsByCurrency(
                               monthlyEffectiveByCurrency,
                               Localizations.localeOf(context),
                             ).map(
-                              (line) => Text(
-                                line,
-                                style: Theme.of(context).textTheme.headlineSmall
-                                    ?.copyWith(fontWeight: FontWeight.w800),
-                              ),
+                              (line) =>
+                                  Text(line, style: emphasized.headlineSmall),
                             ),
                           const SizedBox(height: 8),
                           Text(
@@ -2707,9 +2715,7 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                   due.length == 1
                                       ? 'Cargá el monto de un gasto programado'
                                       : 'Cargá el monto de ${due.length} gastos programados',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .titleSmall
+                                  style: Theme.of(context).textTheme.titleSmall
                                       ?.copyWith(fontWeight: FontWeight.w800),
                                 ),
                                 const SizedBox(height: 4),
@@ -2733,13 +2739,13 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                       onPressed: state == null
                                           ? null
                                           : () => state
-                                              .fillScheduledExpenseAmount(
-                                            context: context,
-                                            familyId: familyId,
-                                            templateRef: d.reference,
-                                            template: d.data(),
-                                            periodKey: periodKey,
-                                          ),
+                                                .fillScheduledExpenseAmount(
+                                                  context: context,
+                                                  familyId: familyId,
+                                                  templateRef: d.reference,
+                                                  template: d.data(),
+                                                  periodKey: periodKey,
+                                                ),
                                       child: const Text('Cargar'),
                                     ),
                                   ),
@@ -2750,18 +2756,14 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                       },
                     ),
                     CozyCard(
-                      color: scheme.surfaceContainer,
-                      padding: const EdgeInsets.all(22),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
                             'Por categoría',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: scheme.primary,
-                                ),
+                            style: emphasized.titleMedium?.copyWith(
+                              color: scheme.primary,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           if (byCategoryCurrency.isEmpty)
@@ -2791,22 +2793,19 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                                 MaterialPageRoute<void>(
                                                   builder: (_) =>
                                                       ExpenseMovementsPage(
-                                                    familyId: familyId,
-                                                    host: state,
-                                                    initialMonthStart:
-                                                        viewedMonthStart,
-                                                    initialCategoryKey: c.key,
-                                                  ),
+                                                        familyId: familyId,
+                                                        host: state,
+                                                        initialMonthStart:
+                                                            viewedMonthStart,
+                                                        initialCategoryKey:
+                                                            c.key,
+                                                      ),
                                                 ),
                                               );
                                             },
                                       child: Row(
                                         children: [
-                                          Icon(
-                                            c.icon,
-                                            color: accent,
-                                            size: 22,
-                                          ),
+                                          Icon(c.icon, color: accent, size: 22),
                                           const SizedBox(width: 10),
                                           Expanded(child: Text(c.label)),
                                           Text(
@@ -2838,8 +2837,6 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                     ),
                     const SizedBox(height: 14),
                     CozyCard(
-                      color: scheme.surfaceContainer,
-                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
@@ -2858,55 +2855,42 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                       ),
                                     );
                                   },
-                            child: Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      'Métodos de pago',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w800,
-                                            color: scheme.primary,
-                                          ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    'Métodos de pago',
+                                    style: emphasized.titleMedium?.copyWith(
+                                      color: scheme.primary,
                                     ),
                                   ),
-                                  if (state != null)
-                                    IconButton(
-                                      tooltip: 'Agregar',
-                                      onPressed: () =>
-                                          state.upsertPaymentMethod(
-                                            context: context,
-                                            familyId: familyId,
-                                            methodId: null,
-                                          ),
-                                      icon: const Icon(
-                                        Icons.add_rounded,
-                                        size: 22,
-                                      ),
+                                ),
+                                if (state != null)
+                                  IconButton(
+                                    tooltip: 'Agregar',
+                                    onPressed: () => state.upsertPaymentMethod(
+                                      context: context,
+                                      familyId: familyId,
+                                      methodId: null,
                                     ),
-                                  Icon(
-                                    Icons.chevron_right_rounded,
-                                    color: scheme.onSurfaceVariant,
+                                    icon: const Icon(
+                                      Icons.add_rounded,
+                                      size: 22,
+                                    ),
                                   ),
-                                ],
-                              ),
+                                Icon(
+                                  Icons.chevron_right_rounded,
+                                  color: scheme.onSurfaceVariant,
+                                ),
+                              ],
                             ),
                           ),
                           const SizedBox(height: 8),
                           if (pmDocs.isEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 8),
-                              child: Text(
-                                'Todavía no cargaste métodos. Tocá + para agregar.',
-                                style: Theme.of(context).textTheme.bodyMedium
-                                    ?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                              ),
+                            Text(
+                              'Todavía no cargaste métodos. Tocá + para agregar.',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
                             )
                           else
                             Wrap(
@@ -2934,6 +2918,11 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                               Localizations.localeOf(context),
                                             ).join(' · ');
                                       return ActionChip(
+                                        shape: const RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.all(
+                                            Radius.circular(8),
+                                          ),
+                                        ),
                                         avatar: Icon(
                                           isCard
                                               ? Icons.credit_card_rounded
@@ -2952,12 +2941,12 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                                   MaterialPageRoute<void>(
                                                     builder: (_) =>
                                                         PaymentMethodDetailPage(
-                                                      familyId: familyId,
-                                                      methodId: d.id,
-                                                      host: state,
-                                                      viewedMonthStart:
-                                                          viewedMonthStart,
-                                                    ),
+                                                          familyId: familyId,
+                                                          methodId: d.id,
+                                                          host: state,
+                                                          viewedMonthStart:
+                                                              viewedMonthStart,
+                                                        ),
                                                   ),
                                                 );
                                               },
@@ -2969,23 +2958,21 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                         ],
                       ),
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                       stream: familyRef
                           .collection('recurringTemplates')
                           .where('type', isEqualTo: 'fixed_monthly')
                           .snapshots(),
                       builder: (context, schSnap) {
-                        final schDocs = (schSnap.data?.docs ?? const [])
-                            .where((d) {
-                              final day = d.data()['dayOfMonth'];
-                              return day is int || day is num;
-                            })
-                            .toList();
+                        final schDocs = (schSnap.data?.docs ?? const []).where((
+                          d,
+                        ) {
+                          final day = d.data()['dayOfMonth'];
+                          return day is int || day is num;
+                        }).toList();
                         final activeCount = schDocs
-                            .where(
-                              (d) => d.data()['active'] as bool? ?? false,
-                            )
+                            .where((d) => d.data()['active'] as bool? ?? false)
                             .length;
                         final subtitle = schDocs.isEmpty
                             ? 'Débito fijo o monto a cargar cada mes'
@@ -2993,41 +2980,34 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                             ? '${schDocs.length} (ninguno activo)'
                             : '$activeCount activo${activeCount == 1 ? '' : 's'}'
                                   '${schDocs.length == activeCount ? '' : ' · ${schDocs.length} en total'}';
-                        return CozyCard(
-                          color: scheme.surfaceContainer,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.event_repeat_outlined,
+                            color: scheme.primary,
                           ),
-                          child: ListTile(
-                            leading: Icon(
-                              Icons.event_repeat_outlined,
-                              color: scheme.primary,
-                            ),
-                            title: Text(
-                              'Gastos programados',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                            subtitle: Text(subtitle),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: state == null
-                                ? null
-                                : () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => ScheduledPlansPage(
-                                          familyId: familyId,
-                                          host: state,
-                                        ),
+                          title: Text(
+                            'Gastos programados',
+                            style: emphasized.titleMedium,
+                          ),
+                          subtitle: Text(subtitle),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: state == null
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => ScheduledPlansPage(
+                                        familyId: familyId,
+                                        host: state,
                                       ),
-                                    );
-                                  },
-                          ),
+                                    ),
+                                  );
+                                },
                         );
                       },
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                       stream: familyRef
                           .collection('recurringTemplates')
@@ -3036,9 +3016,7 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                       builder: (context, tplSnap) {
                         final tplDocs = tplSnap.data?.docs ?? const [];
                         final activeCount = tplDocs
-                            .where(
-                              (d) => d.data()['active'] as bool? ?? false,
-                            )
+                            .where((d) => d.data()['active'] as bool? ?? false)
                             .length;
                         final subtitle = tplDocs.isEmpty
                             ? 'Creá un plan desde Agregar gasto'
@@ -3046,42 +3024,35 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                             ? '${tplDocs.length} plan${tplDocs.length == 1 ? '' : 'es'} (ninguno activo)'
                             : '$activeCount activo${activeCount == 1 ? '' : 's'}'
                                   '${tplDocs.length == activeCount ? '' : ' · ${tplDocs.length} en total'}';
-                        return CozyCard(
-                          color: scheme.surfaceContainer,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.calendar_view_month_outlined,
+                            color: scheme.primary,
                           ),
-                          child: ListTile(
-                            leading: Icon(
-                              Icons.calendar_view_month_outlined,
-                              color: scheme.primary,
-                            ),
-                            title: Text(
-                              'Planes en cuotas',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                            subtitle: Text(subtitle),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: state == null
-                                ? null
-                                : () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => InstallmentPlansPage(
-                                          familyId: familyId,
-                                          host: state,
-                                          viewedMonthStart: viewedMonthStart,
-                                        ),
+                          title: Text(
+                            'Planes en cuotas',
+                            style: emphasized.titleMedium,
+                          ),
+                          subtitle: Text(subtitle),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: state == null
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => InstallmentPlansPage(
+                                        familyId: familyId,
+                                        host: state,
+                                        viewedMonthStart: viewedMonthStart,
                                       ),
-                                    );
-                                  },
-                          ),
+                                    ),
+                                  );
+                                },
                         );
                       },
                     ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     Builder(
                       builder: (context) {
                         final movementCount = monthlyDocs
@@ -3091,42 +3062,35 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                                   ExpenseLifecycle.cancelled,
                             )
                             .length;
-                        return CozyCard(
-                          color: scheme.surfaceContainer,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            Icons.receipt_long_outlined,
+                            color: scheme.primary,
                           ),
-                          child: ListTile(
-                            leading: Icon(
-                              Icons.receipt_long_outlined,
-                              color: scheme.primary,
-                            ),
-                            title: Text(
-                              'Movimientos',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                            subtitle: Text(
-                              movementCount == 0
-                                  ? 'Sin gastos en ${_monthLabel(viewedMonthStart)}'
-                                  : '$movementCount en ${_monthLabel(viewedMonthStart)} · buscar y filtrar',
-                            ),
-                            trailing: const Icon(Icons.chevron_right_rounded),
-                            onTap: state == null
-                                ? null
-                                : () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => ExpenseMovementsPage(
-                                          familyId: familyId,
-                                          host: state,
-                                          initialMonthStart: viewedMonthStart,
-                                        ),
+                          title: Text(
+                            'Movimientos',
+                            style: emphasized.titleMedium,
+                          ),
+                          subtitle: Text(
+                            movementCount == 0
+                                ? 'Sin gastos en ${_monthLabel(viewedMonthStart)}'
+                                : '$movementCount en ${_monthLabel(viewedMonthStart)} · buscar y filtrar',
+                          ),
+                          trailing: const Icon(Icons.chevron_right_rounded),
+                          onTap: state == null
+                              ? null
+                              : () {
+                                  Navigator.of(context).push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => ExpenseMovementsPage(
+                                        familyId: familyId,
+                                        host: state,
+                                        initialMonthStart: viewedMonthStart,
                                       ),
-                                    );
-                                  },
-                          ),
+                                    ),
+                                  );
+                                },
                         );
                       },
                     ),
@@ -3151,14 +3115,7 @@ class _ErrorState extends StatelessWidget {
   Widget build(BuildContext context) {
     return Center(
       child: Padding(
-        padding: EdgeInsets.fromLTRB(
-          24,
-          MediaQuery.paddingOf(context).top +
-              kSanctuaryAppBarToolbarHeight +
-              24,
-          24,
-          24,
-        ),
+        padding: kSanctuaryScreenPadding(context).copyWith(top: 24, bottom: 24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

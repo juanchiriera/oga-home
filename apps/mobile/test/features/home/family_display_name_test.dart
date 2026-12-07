@@ -27,4 +27,33 @@ void main() {
       );
     });
   });
+
+  group('shouldShowHomeBillingUpsell', () {
+    test('hides plans and RevenueCat UI when premium is active', () {
+      expect(
+        shouldShowHomeBillingUpsell(
+          billingLive: true,
+          hasPremiumAccess: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('shows upsell only when billing is live without premium', () {
+      expect(
+        shouldShowHomeBillingUpsell(
+          billingLive: true,
+          hasPremiumAccess: false,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldShowHomeBillingUpsell(
+          billingLive: false,
+          hasPremiumAccess: false,
+        ),
+        isFalse,
+      );
+    });
+  });
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:oga/core/entitlements_scope.dart';
 import 'package:oga/core/monetization.dart';
+import 'package:oga/core/user_account_snapshot.dart';
 import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_money.dart';
 import 'package:oga/features/invite/family_invite_flow.dart';
@@ -71,7 +72,9 @@ class _ProfilePageState extends State<ProfilePage> {
   Future<void> _refreshBillingState() async {
     final next = await _loadBillingState();
     if (mounted) {
-      setState(() => _billingState = Future.value(next));
+      setState(() {
+        _billingState = Future.value(next);
+      });
     }
   }
 
@@ -82,15 +85,12 @@ class _ProfilePageState extends State<ProfilePage> {
       return const Scaffold(body: Center(child: Text('Sin sesión activa')));
     }
 
+    final padding = kSanctuaryScreenPadding(context);
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
-        title: _copy(
-          context,
-          es: 'Configuración de usuario',
-          en: 'User settings',
-        ),
+        title: _copy(context, es: 'Configuración', en: 'Settings'),
       ),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
@@ -98,7 +98,43 @@ class _ProfilePageState extends State<ProfilePage> {
             .doc(user.uid)
             .snapshots(),
         builder: (context, snapshot) {
-          final data = snapshot.data?.data() ?? <String, dynamic>{};
+          final account = userAccountDocViewFromSnapshot(snapshot);
+          final l10n = context.l10n;
+          final theme = Theme.of(context);
+          final scheme = theme.colorScheme;
+          final emphasized = context.emphasizedTextTheme;
+
+          if (account.phase == UserAccountDocPhase.loading) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (account.phase == UserAccountDocPhase.error) {
+            return Center(
+              child: Padding(
+                padding: EdgeInsets.symmetric(horizontal: padding.left),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _copy(
+                        context,
+                        es: 'No se pudo cargar el estado de la cuenta.',
+                        en: 'Could not load account status.',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.bodyLarge,
+                    ),
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: () => setState(() {}),
+                      child: Text(l10n.billingRetry),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          final data = account.data;
           final displayName =
               (data['displayName'] as String?) ??
               user.displayName ??
@@ -106,7 +142,7 @@ class _ProfilePageState extends State<ProfilePage> {
               'Usuario';
           final photoUrl = (data['photoUrl'] as String?) ?? user.photoURL ?? '';
           final email = user.email ?? (data['email'] as String?) ?? '';
-          final familyId = data['activeFamilyId'] as String?;
+          final familyId = account.activeFamilyId;
 
           if (!_didInitValues) {
             _nameController.text = displayName;
@@ -125,16 +161,13 @@ class _ProfilePageState extends State<ProfilePage> {
             _didInitValues = true;
           }
 
-          final l10n = context.l10n;
           return Stack(
             children: [
               ListView(
                 padding: EdgeInsets.fromLTRB(
-                  24,
-                  MediaQuery.paddingOf(context).top +
-                      kSanctuaryAppBarToolbarHeight +
-                      8,
-                  24,
+                  padding.left,
+                  16,
+                  padding.right,
                   32 + MediaQuery.paddingOf(context).bottom,
                 ),
                 children: [
@@ -142,99 +175,82 @@ class _ProfilePageState extends State<ProfilePage> {
                     displayName: _nameController.text.trim().isEmpty
                         ? displayName
                         : _nameController.text.trim(),
+                    email: email,
                     photoUrl: photoUrl,
                   ),
                   const SizedBox(height: 24),
-                  CozyCard(
-                    color: Theme.of(context).colorScheme.surfaceContainerLowest,
-                    padding: const EdgeInsets.all(20),
-                    child: Form(
-                      key: _formKey,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            _copy(
-                              context,
-                              es: 'Datos de la cuenta',
-                              en: 'Account details',
-                            ),
-                            style: Theme.of(context).textTheme.titleLarge
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                  color: Theme.of(context).colorScheme.primary,
-                                ),
-                          ),
-                          const SizedBox(height: 16),
-                          TextFormField(
-                            controller: _nameController,
-                            textInputAction: TextInputAction.next,
-                            decoration: InputDecoration(
-                              labelText: _copy(
-                                context,
-                                es: 'Nombre',
-                                en: 'Name',
-                              ),
-                              hintText: 'Ej: Sarah Jenkins',
-                            ),
-                            onChanged: (_) => setState(() {}),
-                            validator: (value) {
-                              if (value == null || value.trim().isEmpty) {
-                                return _copy(
-                                  context,
-                                  es: 'Ingresá un nombre',
-                                  en: 'Enter a name',
-                                );
-                              }
-                              return null;
-                            },
-                          ),
-                          if (email.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            _InfoRow(
-                              icon: Icons.mail_outline_rounded,
-                              label: _copy(context, es: 'Correo', en: 'Email'),
-                              value: email,
-                            ),
-                          ],
-                          const SizedBox(height: 20),
-                          FilledButton.icon(
-                            onPressed: _isSaving ? null : _saveProfile,
-                            icon: _isSaving
-                                ? const SizedBox(
-                                    width: 18,
-                                    height: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
-                                  )
-                                : const Icon(Icons.save_outlined),
-                            label: Text(
-                              _isSaving
-                                  ? _copy(
-                                      context,
-                                      es: 'Guardando...',
-                                      en: 'Saving...',
-                                    )
-                                  : _copy(
-                                      context,
-                                      es: 'Guardar nombre',
-                                      en: 'Save name',
-                                    ),
-                            ),
-                          ),
-                        ],
-                      ),
+                  Text(
+                    _copy(
+                      context,
+                      es: 'Datos de la cuenta',
+                      en: 'Account details',
+                    ),
+                    style: emphasized.titleMedium?.copyWith(
+                      color: scheme.onSurface,
                     ),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 12),
+                  Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        TextFormField(
+                          controller: _nameController,
+                          textInputAction: TextInputAction.next,
+                          decoration: InputDecoration(
+                            labelText: _copy(context, es: 'Nombre', en: 'Name'),
+                            hintText: 'Ej: Sarah Jenkins',
+                          ),
+                          onChanged: (_) => setState(() {}),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return _copy(
+                                context,
+                                es: 'Ingresá un nombre',
+                                en: 'Enter a name',
+                              );
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 16),
+                        FilledButton.icon(
+                          onPressed: _isSaving ? null : _saveProfile,
+                          icon: _isSaving
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.save_outlined, size: 20),
+                          label: Text(
+                            _isSaving
+                                ? _copy(
+                                    context,
+                                    es: 'Guardando...',
+                                    en: 'Saving...',
+                                  )
+                                : _copy(
+                                    context,
+                                    es: 'Guardar nombre',
+                                    en: 'Save name',
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 28),
                   _FamilySettingsSection(familyId: familyId),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 28),
                   _BillingSettingsSection(
                     billingState: _billingState,
                     onRefresh: _refreshBillingState,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 28),
                   _PreferencesSection(
                     selectedLocaleCode: _selectedLocaleCode,
                     selectedCurrencyCodes: _selectedCurrencyCodes,
@@ -245,67 +261,57 @@ class _ProfilePageState extends State<ProfilePage> {
                     onCurrencyToggled: _toggleCurrency,
                     onSave: _savePreferences,
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 28),
                   _SessionSection(
                     isSigningOut: _isSigningOut,
                     onSignOut: _signOut,
                   ),
-                  const SizedBox(height: 20),
-                  CozyCard(
-                    color: Theme.of(context).colorScheme.surfaceContainerLowest,
-                    padding: const EdgeInsets.all(20),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Text(
-                          l10n.profileDeleteAccountSectionTitle,
-                          style: Theme.of(context).textTheme.titleLarge
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: Theme.of(context).colorScheme.error,
-                              ),
-                        ),
-                        const SizedBox(height: 12),
-                        Text(
-                          l10n.profileDeleteAccountDescription,
-                          style: Theme.of(context).textTheme.bodyMedium,
-                        ),
-                        const SizedBox(height: 12),
-                        Align(
-                          alignment: Alignment.centerLeft,
-                          child: TextButton.icon(
-                            onPressed: (_isSaving || _deletingAccount)
-                                ? null
-                                : _openAccountDeletionWebPage,
-                            icon: const Icon(
-                              Icons.open_in_new_rounded,
-                              size: 20,
-                            ),
-                            label: Text(l10n.profileDeleteAccountWebLink),
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        OutlinedButton.icon(
-                          onPressed: (_isSaving || _deletingAccount)
-                              ? null
-                              : _confirmAndDeleteAccount,
-                          icon: const Icon(Icons.delete_forever_outlined),
-                          label: Text(l10n.profileDeleteAccountButton),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.error,
-                          ),
-                        ),
-                      ],
+                  const SizedBox(height: 40),
+                  Text(
+                    l10n.profileDeleteAccountSectionTitle,
+                    style: emphasized.titleMedium?.copyWith(
+                      color: scheme.error,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    l10n.profileDeleteAccountDescription,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      onPressed: (_isSaving || _deletingAccount)
+                          ? null
+                          : _openAccountDeletionWebPage,
+                      icon: const Icon(Icons.open_in_new_rounded, size: 20),
+                      label: Text(l10n.profileDeleteAccountWebLink),
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  TextButton.icon(
+                    onPressed: (_isSaving || _deletingAccount)
+                        ? null
+                        : _confirmAndDeleteAccount,
+                    icon: Icon(
+                      Icons.delete_forever_outlined,
+                      color: scheme.error,
+                    ),
+                    label: Text(
+                      l10n.profileDeleteAccountButton,
+                      style: TextStyle(color: scheme.error),
+                    ),
+                    style: TextButton.styleFrom(foregroundColor: scheme.error),
                   ),
                 ],
               ),
               if (_deletingAccount)
                 Positioned.fill(
                   child: ColoredBox(
-                    color: Colors.black.withValues(alpha: 0.35),
+                    color: scheme.scrim.withValues(alpha: 0.35),
                     child: Center(
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
@@ -317,11 +323,9 @@ class _ProfilePageState extends State<ProfilePage> {
                             child: Text(
                               l10n.profileDeleteAccountInProgress,
                               textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              style: theme.textTheme.titleMedium?.copyWith(
+                                color: scheme.onInverseSurface,
+                              ),
                             ),
                           ),
                         ],
@@ -569,109 +573,43 @@ class _ProfilePageState extends State<ProfilePage> {
 }
 
 class _ProfileHeader extends StatelessWidget {
-  const _ProfileHeader({required this.displayName, required this.photoUrl});
+  const _ProfileHeader({
+    required this.displayName,
+    required this.email,
+    required this.photoUrl,
+  });
 
   final String displayName;
+  final String email;
   final String photoUrl;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CozyCard(
-      color: scheme.surfaceContainerLow,
-      padding: const EdgeInsets.all(24),
-      child: Column(
-        children: [
-          Center(
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                _AvatarCircle(displayName: displayName, photoUrl: photoUrl),
-                Positioned(
-                  right: -4,
-                  bottom: -4,
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: scheme.primary,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: scheme.shadow.withValues(alpha: 0.12),
-                          blurRadius: 10,
-                          offset: const Offset(0, 4),
-                        ),
-                      ],
-                    ),
-                    child: Padding(
-                      padding: const EdgeInsets.all(8),
-                      child: Icon(
-                        Icons.edit_rounded,
-                        size: 16,
-                        color: scheme.onPrimary,
-                      ),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            displayName,
-            textAlign: TextAlign.center,
-            style: Theme.of(
-              context,
-            ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            _copy(
-              context,
-              es: 'Configuración de cuenta y hogar',
-              en: 'Account and household settings',
-            ),
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: scheme.secondary,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InfoRow extends StatelessWidget {
-  const _InfoRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final emphasized = context.emphasizedTextTheme;
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Icon(icon, size: 20, color: scheme.secondary),
-        const SizedBox(width: 10),
+        _AvatarCircle(displayName: displayName, photoUrl: photoUrl),
+        const SizedBox(width: 16),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
-                label,
-                style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: scheme.secondary,
-                  fontWeight: FontWeight.w600,
-                ),
+                displayName,
+                style: emphasized.titleLarge?.copyWith(color: scheme.onSurface),
               ),
-              Text(value, style: Theme.of(context).textTheme.bodyMedium),
+              if (email.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  email,
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
@@ -689,116 +627,107 @@ class _FamilySettingsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
     final activeFamilyId = familyId;
-    return CozyCard(
-      color: scheme.surfaceContainerLowest,
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle(
-            icon: Icons.group_outlined,
-            title: _copy(context, es: 'Gestión de familia', en: 'Family'),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _copy(context, es: 'Gestión de familia', en: 'Family'),
+          style: emphasized.titleMedium?.copyWith(color: scheme.onSurface),
+        ),
+        const SizedBox(height: 12),
+        if (activeFamilyId == null || activeFamilyId.isEmpty) ...[
+          Text(
+            _copy(
+              context,
+              es: 'Creá un hogar o canjeá una invitación para sumarte a uno.',
+              en: 'Create a household or redeem an invitation to join one.',
+            ),
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
           ),
-          const SizedBox(height: 12),
-          if (activeFamilyId == null || activeFamilyId.isEmpty) ...[
-            Text(
-              _copy(
-                context,
-                es: 'Creá un hogar o canjeá una invitación para sumarte a uno.',
-                en: 'Create a household or redeem an invitation to join one.',
-              ),
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: scheme.onSurfaceVariant,
-                height: 1.4,
-              ),
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: () => context.push('/create-family'),
+            icon: const Icon(Icons.home_work_outlined, size: 20),
+            label: Text(
+              _copy(context, es: 'Crear hogar', en: 'Create household'),
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: () => context.push('/create-family'),
-              icon: const Icon(Icons.home_work_outlined),
-              label: Text(
-                _copy(context, es: 'Crear hogar', en: 'Create household'),
-              ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => promptAndOpenFamilyInvite(context),
+            icon: const Icon(Icons.mark_email_unread_outlined, size: 20),
+            label: Text(
+              _copy(context, es: 'Canjear invitación', en: 'Redeem invite'),
             ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () => promptAndOpenFamilyInvite(context),
-              icon: const Icon(Icons.mark_email_unread_outlined),
-              label: Text(
-                _copy(context, es: 'Canjear invitación', en: 'Redeem invite'),
-              ),
-            ),
-          ] else
-            StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: FirebaseFirestore.instance
-                  .collection('families')
-                  .doc(activeFamilyId)
-                  .snapshots(),
-              builder: (context, snapshot) {
-                final name = (snapshot.data?.data()?['name'] as String?)
-                    ?.trim();
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      name == null || name.isEmpty
-                          ? _copy(
-                              context,
-                              es: 'Hogar activo',
-                              en: 'Active household',
-                            )
-                          : name,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        color: scheme.primary,
-                        fontWeight: FontWeight.w800,
-                      ),
+          ),
+        ] else
+          StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: FirebaseFirestore.instance
+                .collection('families')
+                .doc(activeFamilyId)
+                .snapshots(),
+            builder: (context, snapshot) {
+              final name = (snapshot.data?.data()?['name'] as String?)?.trim();
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    name == null || name.isEmpty
+                        ? _copy(
+                            context,
+                            es: 'Hogar activo',
+                            en: 'Active household',
+                          )
+                        : name,
+                    style: emphasized.titleSmall?.copyWith(
+                      color: scheme.onSurface,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _copy(
+                      context,
+                      es: 'Enviá invitaciones y revisá las pendientes desde este apartado.',
+                      en: 'Send invites and review pending invitations here.',
+                    ),
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  FilledButton.icon(
+                    onPressed: () =>
+                        createAndShowFamilyInviteLink(context, activeFamilyId),
+                    icon: const Icon(Icons.person_add_alt_1_outlined, size: 20),
+                    label: Text(
                       _copy(
                         context,
-                        es: 'Enviá invitaciones y revisá las pendientes desde este apartado.',
-                        en: 'Send invites and review pending invitations here.',
-                      ),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.4,
+                        es: 'Enviar invitación',
+                        en: 'Send invite',
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    FilledButton.icon(
-                      onPressed: () => createAndShowFamilyInviteLink(
+                  ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => context.push('/invites'),
+                    icon: const Icon(Icons.mail_outline_rounded, size: 20),
+                    label: Text(
+                      _copy(
                         context,
-                        activeFamilyId,
-                      ),
-                      icon: const Icon(Icons.person_add_alt_1_outlined),
-                      label: Text(
-                        _copy(
-                          context,
-                          es: 'Enviar invitación',
-                          en: 'Send invite',
-                        ),
+                        es: 'Ver invitaciones',
+                        en: 'View invitations',
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    OutlinedButton.icon(
-                      onPressed: () => context.push('/invites'),
-                      icon: const Icon(Icons.mail_outline_rounded),
-                      label: Text(
-                        _copy(
-                          context,
-                          es: 'Ver invitaciones',
-                          en: 'View invitations',
-                        ),
-                      ),
-                    ),
-                  ],
-                );
-              },
-            ),
-        ],
-      ),
+                  ),
+                ],
+              );
+            },
+          ),
+      ],
     );
   }
 }
@@ -815,47 +744,44 @@ class _BillingSettingsSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CozyCard(
-      color: scheme.surfaceContainerLowest,
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle(
-            icon: Icons.workspace_premium_outlined,
-            title: _copy(context, es: 'Suscripciones', en: 'Subscriptions'),
+    final emphasized = context.emphasizedTextTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _copy(context, es: 'Suscripciones', en: 'Subscriptions'),
+          style: emphasized.titleMedium?.copyWith(color: scheme.onSurface),
+        ),
+        const SizedBox(height: 12),
+        FutureBuilder<_BillingUiState>(
+          future: billingState,
+          builder: (context, snapshot) {
+            final state = snapshot.data;
+            if (snapshot.connectionState == ConnectionState.waiting &&
+                state == null) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return _BillingStateCard(
+              state: state ?? const _BillingUiState.notConfigured(),
+              onRetry: onRefresh,
+            );
+          },
+        ),
+        if (MonetizationConfig.billingLive) ...[
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: () => _presentCustomerCenter(context, onRefresh),
+            icon: const Icon(Icons.receipt_long_outlined, size: 20),
+            label: Text(context.l10n.revenueCatCustomerCenter),
           ),
-          const SizedBox(height: 12),
-          FutureBuilder<_BillingUiState>(
-            future: billingState,
-            builder: (context, snapshot) {
-              final state = snapshot.data;
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  state == null) {
-                return const Center(child: CircularProgressIndicator());
-              }
-              return _BillingStateCard(
-                state: state ?? const _BillingUiState.notConfigured(),
-                onRetry: onRefresh,
-              );
-            },
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _presentPaywall(context, onRefresh),
+            icon: const Icon(Icons.payment_rounded, size: 20),
+            label: Text(context.l10n.revenueCatOpenPaywallPayment),
           ),
-          if (MonetizationConfig.billingLive) ...[
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: () => _presentCustomerCenter(context, onRefresh),
-              icon: const Icon(Icons.receipt_long_outlined),
-              label: Text(context.l10n.revenueCatCustomerCenter),
-            ),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () => _presentPaywall(context, onRefresh),
-              icon: const Icon(Icons.payment_rounded),
-              label: Text(context.l10n.revenueCatOpenPaywallPayment),
-            ),
-          ],
         ],
-      ),
+      ],
     );
   }
 
@@ -933,42 +859,33 @@ class _BillingStateCard extends StatelessWidget {
       _BillingUiStateType.error => l10n.billingRetry,
       _BillingUiStateType.empty => l10n.billingRefreshPlans,
     };
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: switch (state.type) {
-          _BillingUiStateType.available => scheme.primaryContainer,
-          _BillingUiStateType.error => scheme.errorContainer,
-          _BillingUiStateType.notConfigured => scheme.surfaceContainer,
-          _BillingUiStateType.empty => scheme.surfaceContainerHigh,
-        },
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              title,
-              style: theme.textTheme.titleMedium?.copyWith(
-                fontWeight: FontWeight.w800,
-              ),
+    return CozyCard(
+      color: switch (state.type) {
+        _BillingUiStateType.available => scheme.primaryContainer,
+        _BillingUiStateType.error => scheme.errorContainer,
+        _BillingUiStateType.notConfigured => scheme.surfaceContainer,
+        _BillingUiStateType.empty => scheme.surfaceContainerHigh,
+      },
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: context.emphasizedTextTheme.titleMedium?.copyWith(
+              color: scheme.onSurface,
             ),
-            const SizedBox(height: 6),
-            Text(
-              message,
-              style: theme.textTheme.bodyMedium?.copyWith(height: 1.45),
+          ),
+          const SizedBox(height: 6),
+          Text(message, style: theme.textTheme.bodyMedium),
+          const SizedBox(height: 12),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FilledButton.tonal(
+              onPressed: onRetry,
+              child: Text(ctaLabel),
             ),
-            const SizedBox(height: 12),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: FilledButton.tonal(
-                onPressed: onRetry,
-                child: Text(ctaLabel),
-              ),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
@@ -1014,100 +931,81 @@ class _PreferencesSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final saveButtonTextColor =
-        FilledButtonTheme.of(
-          context,
-        ).style?.foregroundColor?.resolve(<WidgetState>{}) ??
-        scheme.onPrimary;
-    return CozyCard(
-      color: scheme.surfaceContainerLowest,
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle(
-            icon: Icons.tune_rounded,
-            title: _copy(context, es: 'Preferencias', en: 'Preferences'),
+    final emphasized = context.emphasizedTextTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          _copy(context, es: 'Preferencias', en: 'Preferences'),
+          style: emphasized.titleMedium?.copyWith(color: scheme.onSurface),
+        ),
+        const SizedBox(height: 12),
+        DropdownButtonFormField<String>(
+          initialValue: selectedLocaleCode,
+          decoration: InputDecoration(
+            labelText: _copy(context, es: 'Idioma', en: 'Language'),
           ),
-          const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: selectedLocaleCode,
-            decoration: InputDecoration(
-              labelText: _copy(context, es: 'Idioma', en: 'Language'),
+          items: [
+            DropdownMenuItem(
+              value: 'es',
+              child: Text(_copy(context, es: 'Castellano', en: 'Spanish')),
             ),
-            items: [
-              DropdownMenuItem(
-                value: 'es',
-                child: Text(_copy(context, es: 'Castellano', en: 'Spanish')),
-              ),
-              DropdownMenuItem(
-                value: 'en',
-                child: Text(_copy(context, es: 'Inglés', en: 'English')),
-              ),
-            ],
+            DropdownMenuItem(
+              value: 'en',
+              child: Text(_copy(context, es: 'Inglés', en: 'English')),
+            ),
+          ],
+          onChanged: isSaving
+              ? null
+              : (value) => onLocaleChanged(value ?? selectedLocaleCode),
+        ),
+        const SizedBox(height: 16),
+        Text(
+          _copy(context, es: 'Divisas', en: 'Currencies'),
+          style: emphasized.titleSmall?.copyWith(color: scheme.onSurface),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          _copy(
+            context,
+            es: 'Elegí las divisas que querés usar al cargar gastos.',
+            en: 'Choose the currencies available when entering expenses.',
+          ),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: scheme.onSurfaceVariant,
+          ),
+        ),
+        const SizedBox(height: 4),
+        for (final currency in kSupportedCurrencies)
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(currency),
+            value: selectedCurrencyCodes.contains(currency),
             onChanged: isSaving
                 ? null
-                : (value) => onLocaleChanged(value ?? selectedLocaleCode),
+                : (selected) => onCurrencyToggled(currency, selected),
           ),
-          const SizedBox(height: 18),
-          Text(
-            _copy(context, es: 'Divisas', en: 'Currencies'),
-            style: theme.textTheme.titleSmall?.copyWith(
-              fontWeight: FontWeight.w800,
-            ),
+        const SizedBox(height: 8),
+        FilledButton.icon(
+          onPressed: isSaving ? null : onSave,
+          icon: isSaving
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.save_outlined, size: 20),
+          label: Text(
+            isSaving
+                ? _copy(context, es: 'Guardando...', en: 'Saving...')
+                : _copy(
+                    context,
+                    es: 'Guardar preferencias',
+                    en: 'Save preferences',
+                  ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            _copy(
-              context,
-              es: 'Elegí las divisas que querés usar al cargar gastos.',
-              en: 'Choose the currencies available when entering expenses.',
-            ),
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              for (final currency in kSupportedCurrencies)
-                FilterChip(
-                  label: Text(currency),
-                  selected: selectedCurrencyCodes.contains(currency),
-                  labelStyle: selectedCurrencyCodes.contains(currency)
-                      ? TextStyle(color: saveButtonTextColor)
-                      : null,
-                  onSelected: isSaving
-                      ? null
-                      : (selected) => onCurrencyToggled(currency, selected),
-                ),
-            ],
-          ),
-          const SizedBox(height: 18),
-          FilledButton.icon(
-            onPressed: isSaving ? null : onSave,
-            icon: isSaving
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.save_outlined),
-            label: Text(
-              isSaving
-                  ? _copy(context, es: 'Guardando...', en: 'Saving...')
-                  : _copy(
-                      context,
-                      es: 'Guardar preferencias',
-                      en: 'Save preferences',
-                    ),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
@@ -1121,58 +1019,28 @@ class _SessionSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return CozyCard(
-      color: scheme.surfaceContainerLowest,
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _SectionTitle(
-            icon: Icons.logout_rounded,
-            title: _copy(context, es: 'Sesión', en: 'Session'),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton.icon(
-            onPressed: isSigningOut ? null : onSignOut,
-            icon: isSigningOut
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.logout_rounded),
-            label: Text(
-              isSigningOut
-                  ? _copy(context, es: 'Cerrando...', en: 'Signing out...')
-                  : _copy(context, es: 'Cerrar sesión', en: 'Sign out'),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.icon, required this.title});
-
-  final IconData icon;
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Row(
+    final emphasized = context.emphasizedTextTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Icon(icon, color: scheme.primary),
-        const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            title,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              fontWeight: FontWeight.w800,
-              color: scheme.primary,
-            ),
+        Text(
+          _copy(context, es: 'Sesión', en: 'Session'),
+          style: emphasized.titleMedium?.copyWith(color: scheme.onSurface),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: isSigningOut ? null : onSignOut,
+          icon: isSigningOut
+              ? const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.logout_rounded, size: 20),
+          label: Text(
+            isSigningOut
+                ? _copy(context, es: 'Cerrando...', en: 'Signing out...')
+                : _copy(context, es: 'Cerrar sesión', en: 'Sign out'),
           ),
         ),
       ],
@@ -1192,7 +1060,7 @@ class _AvatarCircle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const size = 112.0;
+    const size = 32.0;
     final hasPhoto = photoUrl.trim().isNotEmpty;
     final initials = _buildInitials(displayName);
     final scheme = Theme.of(context).colorScheme;
@@ -1238,7 +1106,7 @@ class _InitialsFallback extends StatelessWidget {
       child: Center(
         child: Text(
           initials,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
             fontWeight: FontWeight.w700,
             color: scheme.onSecondaryContainer,
           ),

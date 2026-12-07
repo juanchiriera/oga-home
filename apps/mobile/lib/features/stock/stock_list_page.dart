@@ -59,7 +59,10 @@ enum StockViewFilter {
 }
 
 class StockListPage extends StatefulWidget {
-  const StockListPage({super.key});
+  const StockListPage({super.key, this.isActive = true});
+
+  /// When false, the page is offstage in [MainShell]'s [IndexedStack].
+  final bool isActive;
 
   @override
   State<StockListPage> createState() => _StockListPageState();
@@ -346,271 +349,290 @@ class _StockListPageState extends State<StockListPage> {
     }
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
+    final screenPadding = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
-      appBar: sanctuaryAppBar(context),
-      body: SanctuaryScrollUnderAppBarFade(
-        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .snapshots(includeMetadataChanges: true),
-          builder: (context, userSnap) {
-            if (!userSnap.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final familyId =
-                userSnap.data!.data()?['activeFamilyId'] as String?;
-            if (familyId == null || familyId.isEmpty) {
-              return Center(
-                child: Padding(
-                  padding: kSanctuaryScreenPadding,
-                  child: Text(
-                    'Creá o elegí un hogar para ver la despensa.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyLarge,
+      appBar: sanctuaryAppBar(
+        context,
+        title: 'Despensa y stock',
+      ),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .snapshots(includeMetadataChanges: true),
+        builder: (context, userSnap) {
+          if (!userSnap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final familyId =
+              userSnap.data!.data()?['activeFamilyId'] as String?;
+          if (familyId == null || familyId.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: screenPadding,
+                child: Text(
+                  'Creá o elegí un hogar para ver la despensa.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
                 ),
+              ),
+            );
+          }
+          final familyRef = FirebaseFirestore.instance
+              .collection('families')
+              .doc(familyId);
+          return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+            stream: familyRef.snapshots(includeMetadataChanges: true),
+            builder: (context, familySnap) {
+              if (!familySnap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final includeLow = StockListPage._readIncludeLow(
+                familySnap.data?.data(),
               );
-            }
-            final familyRef = FirebaseFirestore.instance
-                .collection('families')
-                .doc(familyId);
-            return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-              stream: familyRef.snapshots(includeMetadataChanges: true),
-              builder: (context, familySnap) {
-                if (!familySnap.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final includeLow = StockListPage._readIncludeLow(
-                  familySnap.data?.data(),
-                );
-                final base = familyRef.collection('stockItems');
-                final Query<Map<String, dynamic>> query = base.orderBy('name');
-                return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                  stream: query.snapshots(includeMetadataChanges: true),
-                  builder: (context, q) {
-                    if (!q.hasData) {
-                      return const Center(child: CircularProgressIndicator());
-                    }
-                    final docs = q.data!.docs;
-                    final parsed = docs
-                        .map(
-                          (d) => (
-                            doc: d,
-                            name: d.data()['name'] as String? ?? '(sin nombre)',
-                            level: StockLevel.parse(
-                              d.data()['state'] as String?,
-                            ),
+              final base = familyRef.collection('stockItems');
+              final Query<Map<String, dynamic>> query = base.orderBy('name');
+              return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                stream: query.snapshots(includeMetadataChanges: true),
+                builder: (context, q) {
+                  if (!q.hasData) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  final docs = q.data!.docs;
+                  final parsed = docs
+                      .map(
+                        (d) => (
+                          doc: d,
+                          name: d.data()['name'] as String? ?? '(sin nombre)',
+                          level: StockLevel.parse(
+                            d.data()['state'] as String?,
                           ),
-                        )
-                        .toList();
-                    final counts = StockListPage.buildFilterCounts(
-                      parsed.map((item) => item.level),
-                      includeLow: includeLow,
-                    );
-                    final qLower = _query.toLowerCase();
-                    final filterOnly = parsed
-                        .where(
-                          (item) => StockListPage.matchesFilter(
-                            item.level,
-                            filter: _selectedFilter,
-                            includeLow: includeLow,
-                          ),
-                        )
-                        .toList();
-                    final filtered = qLower.isEmpty
-                        ? filterOnly
-                        : filterOnly
-                              .where(
-                                (item) =>
-                                    item.name.toLowerCase().contains(qLower),
-                              )
-                              .toList();
-                    final hasItems = filtered.isNotEmpty;
+                        ),
+                      )
+                      .toList();
+                  final counts = StockListPage.buildFilterCounts(
+                    parsed.map((item) => item.level),
+                    includeLow: includeLow,
+                  );
+                  final qLower = _query.toLowerCase();
+                  final filterOnly = parsed
+                      .where(
+                        (item) => StockListPage.matchesFilter(
+                          item.level,
+                          filter: _selectedFilter,
+                          includeLow: includeLow,
+                        ),
+                      )
+                      .toList();
+                  final filtered = qLower.isEmpty
+                      ? filterOnly
+                      : filterOnly
+                            .where(
+                              (item) =>
+                                  item.name.toLowerCase().contains(qLower),
+                            )
+                            .toList();
+                  final hasItems = filtered.isNotEmpty;
+                  final emptyMessage = _query.isEmpty
+                      ? switch (_selectedFilter) {
+                          StockViewFilter.all => 'No hay ítems en stock.',
+                          StockViewFilter.inStock => 'No hay ítems en stock.',
+                          StockViewFilter.missing =>
+                            'Nada pendiente para comprar.',
+                        }
+                      : 'No hay coincidencias para “$_query”.';
+                  final showEmptyCta =
+                      !hasItems &&
+                      _query.isEmpty &&
+                      _selectedFilter == StockViewFilter.all;
 
-                    return ListView(
-                      padding: EdgeInsets.fromLTRB(
-                        24,
-                        MediaQuery.paddingOf(context).top +
-                            kSanctuaryAppBarToolbarHeight +
-                            8,
-                        24,
-                        sanctuaryScrollBottomPadding(context),
-                      ),
-                      children: [
-                        Text(
-                          'Despensa y stock',
-                          style: theme.textTheme.headlineSmall?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          'Gestioná lo que falta comprar y el estado de cada ítem.',
-                          style: theme.textTheme.bodyMedium?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                            height: 1.45,
-                          ),
-                        ),
-                        const SizedBox(height: 20),
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerHighest,
-                            borderRadius: BorderRadius.circular(999),
-                            boxShadow: [
-                              BoxShadow(
-                                color: scheme.shadow.withValues(alpha: 0.04),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ],
-                          ),
-                          child: TextField(
-                            controller: _searchController,
-                            onChanged: (v) => setState(() => _query = v.trim()),
-                            decoration: InputDecoration(
-                              hintText: 'Buscar en la despensa…',
-                              prefixIcon: Icon(
-                                Icons.search_rounded,
-                                color: scheme.outline,
-                              ),
-                              border: InputBorder.none,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 18,
-                                vertical: 14,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _StockSyncBanner(snapshot: q.data!),
-                        const SizedBox(height: 16),
-                        Row(
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Padding(
+                        padding: screenPadding.copyWith(top: 8, bottom: 0),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: Text(
-                                _selectedFilter.label,
-                                style: theme.textTheme.titleMedium?.copyWith(
-                                  fontWeight: FontWeight.w800,
-                                ),
+                            SearchBar(
+                              controller: _searchController,
+                              hintText: 'Buscar en la despensa…',
+                              leading: Icon(
+                                Icons.search_rounded,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                              trailing: _query.isEmpty
+                                  ? null
+                                  : [
+                                      IconButton(
+                                        tooltip: 'Limpiar búsqueda',
+                                        onPressed: () {
+                                          _searchController.clear();
+                                          setState(() => _query = '');
+                                        },
+                                        icon: const Icon(Icons.close_rounded),
+                                      ),
+                                    ],
+                              onChanged: (v) =>
+                                  setState(() => _query = v.trim()),
+                              elevation: const WidgetStatePropertyAll(6),
+                              shape: const WidgetStatePropertyAll(
+                                StadiumBorder(),
+                              ),
+                              constraints: const BoxConstraints(
+                                minHeight: 56,
+                                maxHeight: 56,
                               ),
                             ),
-                            IconButton(
-                              icon: const Icon(Icons.tune_rounded),
-                              tooltip: 'Ajustes de stock',
-                              onPressed: () => StockListPage._showSettings(
-                                context,
-                                familyRef: familyRef,
-                                includeLow: includeLow,
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 4),
-                        Text(
-                          includeLow
-                              ? 'Falta comprar incluye: no hay + queda poco'
-                              : 'Falta comprar incluye: solo no hay',
-                          style: theme.textTheme.bodySmall?.copyWith(
-                            color: scheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: SegmentedButton<StockViewFilter>(
-                            expandedInsets: EdgeInsets.zero,
-                            style: const ButtonStyle(
-                              visualDensity: VisualDensity.compact,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                            ),
-                            segments: StockViewFilter.values
-                                .map(
-                                  (filter) => ButtonSegment(
-                                    value: filter,
-                                    label: Text(
-                                      '${filter.compactLabel} ${counts[filter] ?? 0}',
-                                    ),
+                            const SizedBox(height: 12),
+                            _StockSyncBanner(snapshot: q.data!),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _selectedFilter.label,
+                                    style: emphasized.titleMedium,
                                   ),
-                                )
-                                .toList(),
-                            selected: {_selectedFilter},
-                            onSelectionChanged: (selection) {
-                              setState(() => _selectedFilter = selection.first);
-                            },
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        if (!hasItems)
-                          CozyCard(
-                            child: Text(
-                              _query.isEmpty
-                                  ? switch (_selectedFilter) {
-                                      StockViewFilter.all =>
-                                        'No hay ítems en stock.',
-                                      StockViewFilter.inStock =>
-                                        'No hay ítems en stock.',
-                                      StockViewFilter.missing =>
-                                        'Nada pendiente para comprar.',
-                                    }
-                                  : 'No hay coincidencias para “$_query”.',
-                              style: theme.textTheme.bodyMedium,
-                            ),
-                          )
-                        else
-                          ...filtered.map((item) {
-                            final d = item.doc;
-                            final name = item.name;
-                            final level = item.level;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: StockItemTile(
-                                name: name,
-                                level: level,
-                                onTap: () => StockListPage._editItem(
-                                  context,
-                                  familyId,
-                                  d.id,
-                                  name,
-                                  level,
                                 ),
-                                onDelete: () => base.doc(d.id).delete(),
-                              ),
-                            );
-                          }),
-                        if (_query.isEmpty &&
-                            filtered.length != filterOnly.length)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              'Mostrando ${filtered.length} de ${filterOnly.length} '
-                              'en ${_selectedFilter.label.toLowerCase()}.',
+                                IconButton(
+                                  icon: const Icon(Icons.tune_rounded),
+                                  tooltip: 'Ajustes de stock',
+                                  onPressed: () => StockListPage._showSettings(
+                                    context,
+                                    familyRef: familyRef,
+                                    includeLow: includeLow,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Text(
+                              includeLow
+                                  ? 'Falta comprar incluye: no hay + queda poco'
+                                  : 'Falta comprar incluye: solo no hay',
                               style: theme.textTheme.bodySmall?.copyWith(
                                 color: scheme.onSurfaceVariant,
                               ),
                             ),
-                          ),
-                      ],
-                    );
-                  },
-                );
-              },
-            );
-          },
-        ),
+                            const SizedBox(height: 12),
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final filter in StockViewFilter.values)
+                                  FilterChip(
+                                    label: Text(
+                                      '${filter.compactLabel} ${counts[filter] ?? 0}',
+                                    ),
+                                    selected: _selectedFilter == filter,
+                                    onSelected: (selected) {
+                                      if (selected) {
+                                        setState(
+                                          () => _selectedFilter = filter,
+                                        );
+                                      }
+                                    },
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                          ],
+                        ),
+                      ),
+                      Expanded(
+                        child: hasItems
+                            ? ListView.separated(
+                                padding: screenPadding.copyWith(
+                                  top: 8,
+                                  bottom: sanctuaryScrollBottomPadding(
+                                    context,
+                                  ),
+                                ),
+                                itemCount:
+                                    filtered.length +
+                                    (_query.isNotEmpty &&
+                                            filtered.length !=
+                                                filterOnly.length
+                                        ? 1
+                                        : 0),
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (context, index) {
+                                  if (index >= filtered.length) {
+                                    return Text(
+                                      'Mostrando ${filtered.length} de ${filterOnly.length} '
+                                      'en ${_selectedFilter.label.toLowerCase()}.',
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                    );
+                                  }
+                                  final item = filtered[index];
+                                  final d = item.doc;
+                                  final name = item.name;
+                                  final level = item.level;
+                                  return StockItemTile(
+                                    name: name,
+                                    level: level,
+                                    onTap: () => StockListPage._editItem(
+                                      context,
+                                      familyId,
+                                      d.id,
+                                      name,
+                                      level,
+                                    ),
+                                    onDelete: () => base.doc(d.id).delete(),
+                                  );
+                                },
+                              )
+                            : Center(
+                                child: Padding(
+                                  padding: screenPadding,
+                                  child: CozyCard.hero(
+                                    child: Column(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          emptyMessage,
+                                          textAlign: TextAlign.center,
+                                          style: theme.textTheme.bodyLarge
+                                              ?.copyWith(
+                                                color: scheme.onSurfaceVariant,
+                                              ),
+                                        ),
+                                        if (showEmptyCta) ...[
+                                          const SizedBox(height: 16),
+                                          FilledButton.icon(
+                                            onPressed: () =>
+                                                StockListPage._addItem(context),
+                                            icon: const Icon(Icons.add_rounded),
+                                            label: const Text('Agregar ítem'),
+                                          ),
+                                        ],
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          );
+        },
       ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(
-          bottom: 72 + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: FloatingActionButton.extended(
-          onPressed: () => StockListPage._addItem(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Ítem'),
-        ),
+      floatingActionButton: SanctuaryCreateFab(
+        heroTag: 'stock_add_fab',
+        label: 'Agregar ítem',
+        isActive: widget.isActive,
+        onPressed: () => StockListPage._addItem(context),
       ),
     );
   }
@@ -685,16 +707,16 @@ class StockItemTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
     final dot = level.indicatorDotColor(scheme);
-    return CozyCard(
-      color: scheme.surfaceContainerLowest,
-      padding: EdgeInsets.zero,
+    return Material(
+      color: Colors.transparent,
       child: InkWell(
         key: const Key('stock-item-tile'),
         onTap: onTap,
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
           child: Row(
             children: [
               Container(
@@ -706,7 +728,7 @@ class StockItemTile extends StatelessWidget {
                 ),
                 child: Icon(
                   Icons.inventory_2_outlined,
-                  color: scheme.outline,
+                  color: scheme.onSurfaceVariant,
                   size: 20,
                 ),
               ),
@@ -717,9 +739,7 @@ class StockItemTile extends StatelessWidget {
                   children: [
                     Text(
                       name,
-                      style: theme.textTheme.titleSmall?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                      style: emphasized.titleSmall,
                     ),
                     const SizedBox(height: 4),
                     Row(
@@ -737,7 +757,6 @@ class StockItemTile extends StatelessWidget {
                           level.label,
                           style: theme.textTheme.labelSmall?.copyWith(
                             color: scheme.onSurfaceVariant,
-                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ],

@@ -28,6 +28,7 @@ class ExpenseMonthListTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final emphasized = context.emphasizedTextTheme;
     final data = entry.data;
     final amount = (data['amount'] as num?)?.toDouble() ?? 0;
     final currency = normalizeCurrency(
@@ -67,152 +68,144 @@ class ExpenseMonthListTile extends StatelessWidget {
 
     return RepaintBoundary(
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 12),
-        child: CozyCard(
-          color: scheme.surfaceContainerLowest,
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: onTap,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 8,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        CircleAvatar(
-                          radius: 22,
-                          backgroundColor: accent.withValues(alpha: 0.14),
-                          child: Icon(category.icon, color: accent, size: 22),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      titleText,
-                                      style: textTheme.titleMedium?.copyWith(
-                                        fontWeight: FontWeight.w700,
-                                        height: 1.2,
-                                      ),
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: InkWell(
+                borderRadius: BorderRadius.circular(12),
+                onTap: onTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      CircleAvatar(
+                        radius: 22,
+                        backgroundColor: accent.withValues(alpha: 0.14),
+                        child: Icon(category.icon, color: accent, size: 22),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    titleText,
+                                    style: emphasized.titleMedium,
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  formatMoney(amount, currency, locale),
+                                  style: emphasized.titleSmall?.copyWith(
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Chip(
+                                  visualDensity: VisualDensity.compact,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                  ),
+                                  label: Text(
+                                    category.label,
+                                    style: textTheme.labelSmall?.copyWith(
+                                      fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    formatMoney(amount, currency, locale),
-                                    style: textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: scheme.primary,
-                                    ),
+                                  side: BorderSide(
+                                    color: accent.withValues(alpha: 0.45),
                                   ),
-                                ],
-                              ),
-                              const SizedBox(height: 6),
-                              Wrap(
-                                spacing: 6,
-                                runSpacing: 6,
-                                crossAxisAlignment: WrapCrossAlignment.center,
-                                children: [
+                                  backgroundColor: accent.withValues(
+                                    alpha: 0.12,
+                                  ),
+                                  materialTapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                if (pending)
                                   Chip(
                                     visualDensity: VisualDensity.compact,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 6,
                                     ),
                                     label: Text(
-                                      category.label,
+                                      'Pendiente tarjeta',
                                       style: textTheme.labelSmall?.copyWith(
                                         fontWeight: FontWeight.w600,
                                       ),
                                     ),
                                     side: BorderSide(
-                                      color: accent.withValues(alpha: 0.45),
+                                      color: scheme.tertiary.withValues(
+                                        alpha: 0.5,
+                                      ),
                                     ),
-                                    backgroundColor: accent.withValues(
-                                      alpha: 0.12,
-                                    ),
+                                    backgroundColor: scheme.tertiaryContainer
+                                        .withValues(alpha: 0.35),
                                     materialTapTargetSize:
                                         MaterialTapTargetSize.shrinkWrap,
                                   ),
-                                  if (pending)
-                                    Chip(
-                                      visualDensity: VisualDensity.compact,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                      ),
-                                      label: Text(
-                                        'Pendiente tarjeta',
-                                        style: textTheme.labelSmall?.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      side: BorderSide(
-                                        color: scheme.tertiary.withValues(
-                                          alpha: 0.5,
-                                        ),
-                                      ),
-                                      backgroundColor: scheme.tertiaryContainer
-                                          .withValues(alpha: 0.35),
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
+                                if (iIdx != null && iTot != null)
+                                  Text(
+                                    'Cuota $iIdx/$iTot',
+                                    style: textTheme.labelSmall?.copyWith(
+                                      color: scheme.onSurfaceVariant,
+                                      fontWeight: FontWeight.w600,
                                     ),
-                                  if (iIdx != null && iTot != null)
-                                    Text(
-                                      'Cuota $iIdx/$iTot',
-                                      style: textTheme.labelSmall?.copyWith(
-                                        color: scheme.onSurfaceVariant,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                ],
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              formatExpenseListDate(occurredAt),
+                              style: textTheme.bodySmall?.copyWith(
+                                color: scheme.onSurfaceVariant,
                               ),
-                              const SizedBox(height: 4),
+                            ),
+                            if (pmShort != null)
                               Text(
-                                formatExpenseListDate(occurredAt),
+                                pmShort,
                                 style: textTheme.bodySmall?.copyWith(
                                   color: scheme.onSurfaceVariant,
+                                  height: 1.35,
                                 ),
                               ),
-                              if (pmShort != null)
-                                Text(
-                                  pmShort,
-                                  style: textTheme.bodySmall?.copyWith(
-                                    color: scheme.onSurfaceVariant,
+                            if (note != null && note.trim().isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 4),
+                                child: Text(
+                                  note.trim(),
+                                  style: textTheme.bodyMedium?.copyWith(
+                                    color: scheme.onSurface,
                                     height: 1.35,
                                   ),
                                 ),
-                              if (note != null && note.trim().isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(
-                                    note.trim(),
-                                    style: textTheme.bodyMedium?.copyWith(
-                                      color: scheme.onSurface,
-                                      height: 1.35,
-                                    ),
-                                  ),
-                                ),
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
                 ),
               ),
-              ?trailing,
-            ],
-          ),
+            ),
+            ?trailing,
+          ],
         ),
       ),
     );

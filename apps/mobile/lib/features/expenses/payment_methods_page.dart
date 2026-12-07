@@ -66,7 +66,9 @@ class _PaymentMethodsPageState extends State<PaymentMethodsPage> {
         .collection('families')
         .doc(familyId);
     final scheme = Theme.of(context).colorScheme;
-    final monthStart = widget.viewedMonthStart ??
+    final hPad = kSanctuaryScreenPadding(context);
+    final monthStart =
+        widget.viewedMonthStart ??
         DateTime(DateTime.now().year, DateTime.now().month, 1);
     final monthWindow = expenseMonthWindowForMonth(
       monthStart.year,
@@ -74,8 +76,9 @@ class _PaymentMethodsPageState extends State<PaymentMethodsPage> {
     );
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Métodos de pago'),
+      appBar: sanctuaryAppBar(
+        context,
+        title: 'Métodos de pago',
         actions: [
           IconButton(
             tooltip: 'Agregar método',
@@ -91,25 +94,20 @@ class _PaymentMethodsPageState extends State<PaymentMethodsPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-            child: TextField(
+            padding: EdgeInsets.fromLTRB(hPad.left, 8, hPad.right, 8),
+            child: SearchBar(
               controller: _searchController,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Buscar por nombre o tipo…',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchQuery.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Limpiar',
-                        onPressed: () => _searchController.clear(),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                isDense: true,
-              ),
+              hintText: 'Buscar por nombre o tipo…',
+              leading: const Icon(Icons.search_rounded),
+              trailing: [
+                if (_searchQuery.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Limpiar',
+                    onPressed: () => _searchController.clear(),
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+              ],
+              onChanged: (_) {},
             ),
           ),
           Expanded(
@@ -162,7 +160,9 @@ class _PaymentMethodsPageState extends State<PaymentMethodsPage> {
                     }
 
                     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                      stream: familyRef.collection('paymentMethods').snapshots(),
+                      stream: familyRef
+                          .collection('paymentMethods')
+                          .snapshots(),
                       builder: (context, pmSnap) {
                         if (pmSnap.connectionState == ConnectionState.waiting) {
                           return const Center(
@@ -187,29 +187,34 @@ class _PaymentMethodsPageState extends State<PaymentMethodsPage> {
                         if (docs.isEmpty) {
                           return Center(
                             child: Padding(
-                              padding: const EdgeInsets.all(24),
+                              padding: EdgeInsets.all(hPad.left + 8),
                               child: Text(
                                 _searchQuery.isEmpty
                                     ? 'Todavía no hay métodos. Agregá uno con +.'
                                     : 'Ningún método coincide con la búsqueda.',
                                 style: Theme.of(context).textTheme.bodyLarge
-                                    ?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                    ),
+                                    ?.copyWith(color: scheme.onSurfaceVariant),
                                 textAlign: TextAlign.center,
                               ),
                             ),
                           );
                         }
 
-                        return ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                        return ListView.separated(
+                          padding: EdgeInsets.fromLTRB(
+                            hPad.left,
+                            0,
+                            hPad.right,
+                            24 + MediaQuery.paddingOf(context).bottom,
+                          ),
                           itemCount: docs.length,
+                          separatorBuilder: (_, _) => const SizedBox(height: 8),
                           itemBuilder: (context, index) {
                             final doc = docs[index];
                             final m = doc.data();
                             final t =
-                                m['type'] as String? ?? PaymentMethodTypes.other;
+                                m['type'] as String? ??
+                                PaymentMethodTypes.other;
                             final n = m['name'] as String? ?? '—';
                             final lastFour = m['lastFour'] as String?;
                             final isCard = t == PaymentMethodTypes.creditCard;
@@ -219,60 +224,43 @@ class _PaymentMethodsPageState extends State<PaymentMethodsPage> {
                                 ? 'Este mes: sin movimientos'
                                 : 'Este mes: ${formatTotalsByCurrency(monthTotals, Localizations.localeOf(context)).join(' · ')}';
 
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: CozyCard(
-                                color: isCard
-                                    ? scheme.primaryContainer.withValues(
-                                        alpha: 0.35,
-                                      )
-                                    : scheme.surfaceContainer,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 4,
-                                ),
-                                child: ListTile(
-                                  leading: Icon(
-                                    isCard
-                                        ? Icons.credit_card_rounded
-                                        : Icons.payments_outlined,
-                                    color: scheme.primary,
-                                  ),
-                                  title: Text(
-                                    n,
-                                    style: const TextStyle(
-                                      fontWeight: FontWeight.w600,
+                            return ListTile(
+                              contentPadding: EdgeInsets.zero,
+                              leading: Icon(
+                                isCard
+                                    ? Icons.credit_card_rounded
+                                    : Icons.payments_outlined,
+                                color: scheme.primary,
+                              ),
+                              title: Text(
+                                n,
+                                style: context.emphasizedTextTheme.titleMedium,
+                              ),
+                              subtitle: Text(
+                                [
+                                  [
+                                    PaymentMethodTypes.label(t),
+                                    if (isCard &&
+                                        lastFour != null &&
+                                        lastFour.isNotEmpty)
+                                      '· ****$lastFour',
+                                  ].join(' '),
+                                  monthLine,
+                                ].join('\n'),
+                              ),
+                              trailing: const Icon(Icons.chevron_right_rounded),
+                              onTap: () {
+                                Navigator.of(context).push(
+                                  MaterialPageRoute<void>(
+                                    builder: (_) => PaymentMethodDetailPage(
+                                      familyId: familyId,
+                                      methodId: doc.id,
+                                      host: widget.host,
+                                      viewedMonthStart: monthStart,
                                     ),
                                   ),
-                                  subtitle: Text(
-                                    [
-                                      [
-                                        PaymentMethodTypes.label(t),
-                                        if (isCard &&
-                                            lastFour != null &&
-                                            lastFour.isNotEmpty)
-                                          '· ****$lastFour',
-                                      ].join(' '),
-                                      monthLine,
-                                    ].join('\n'),
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.chevron_right_rounded,
-                                  ),
-                                  onTap: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) => PaymentMethodDetailPage(
-                                          familyId: familyId,
-                                          methodId: doc.id,
-                                          host: widget.host,
-                                          viewedMonthStart: monthStart,
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                              ),
+                                );
+                              },
                             );
                           },
                         );

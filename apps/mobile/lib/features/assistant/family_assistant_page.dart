@@ -36,7 +36,6 @@ class FamilyAssistantPage extends StatelessWidget {
       builder: (context, userSnap) {
         if (!userSnap.hasData) {
           return Scaffold(
-            extendBodyBehindAppBar: onClose != null,
             appBar: onClose == null
                 ? null
                 : sanctuaryAppBar(
@@ -58,7 +57,6 @@ class FamilyAssistantPage extends StatelessWidget {
         final familyId = userSnap.data!.data()?['activeFamilyId'] as String?;
         if (familyId == null || familyId.isEmpty) {
           return Scaffold(
-            extendBodyBehindAppBar: true,
             appBar: sanctuaryAppBar(
               context,
               title: 'Asistente',
@@ -76,7 +74,7 @@ class FamilyAssistantPage extends StatelessWidget {
             ),
             body: Center(
               child: Padding(
-                padding: kSanctuaryScreenPadding,
+                padding: kSanctuaryScreenPadding(context),
                 child: Text(
                   'Creá o elegí un hogar para usar el asistente.',
                   textAlign: TextAlign.center,
@@ -578,13 +576,12 @@ class _FamilyAssistantBodyState extends State<_FamilyAssistantBody> {
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final topPad = MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8;
+    final screenPad = kSanctuaryScreenPadding(context);
     final offline = _online == false;
     final threadId = _activeThreadId;
 
     return Scaffold(
       key: _scaffoldKey,
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
         title: 'Asistente',
@@ -620,15 +617,16 @@ class _FamilyAssistantBodyState extends State<_FamilyAssistantBody> {
                 padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
                 child: Text(
                   'Historial',
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
+                  style: context.emphasizedTextTheme.titleMedium,
                 ),
               ),
-              ListTile(
-                leading: const Icon(Icons.add_comment_outlined),
-                title: const Text('Nuevo chat'),
-                onTap: _startNewConversation,
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: _startNewConversation,
+                  icon: const Icon(Icons.add_comment_outlined, size: 20),
+                  label: const Text('Nuevo chat'),
+                ),
               ),
               const Divider(height: 1),
               Expanded(
@@ -706,16 +704,22 @@ class _FamilyAssistantBodyState extends State<_FamilyAssistantBody> {
             child: ListView(
               controller: _chatScrollController,
               padding: EdgeInsets.fromLTRB(
-                24,
-                topPad + (offline ? 8 : 0),
-                24,
+                screenPad.left,
+                16 + (offline ? 8 : 0),
+                screenPad.right,
                 16,
               ),
               children: [
-                SanctuaryAssistantHero(
-                  greetingLine: '¿En qué te ayudo?',
-                  subtitle:
-                      'Preguntá por gastos, despensa, recetas o ideas para el hogar.',
+                Text(
+                  '¿En qué te ayudo?',
+                  style: context.emphasizedTextTheme.titleLarge,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Preguntá por gastos, despensa, recetas o ideas para el hogar.',
+                  style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                    color: scheme.onSurfaceVariant,
+                  ),
                 ),
                 const SizedBox(height: 20),
                 if (_bootstrappingConversation)
@@ -746,7 +750,12 @@ class _FamilyAssistantBodyState extends State<_FamilyAssistantBody> {
           SafeArea(
             top: false,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+              padding: EdgeInsets.fromLTRB(
+                screenPad.left,
+                0,
+                screenPad.right,
+                12,
+              ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
@@ -762,14 +771,6 @@ class _FamilyAssistantBodyState extends State<_FamilyAssistantBody> {
                         hintText: offline
                             ? 'Sin conexión'
                             : 'Escribí tu mensaje…',
-                        filled: true,
-                        border: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
                       ),
                     ),
                   ),
@@ -782,13 +783,9 @@ class _FamilyAssistantBodyState extends State<_FamilyAssistantBody> {
                         : 'Enviar mensaje al asistente',
                     child: Tooltip(
                       message: _sending ? 'Enviando mensaje' : 'Enviar mensaje',
-                      child: FilledButton(
+                      child: IconButton.filled(
                         onPressed: offline || _sending ? null : _send,
-                        style: FilledButton.styleFrom(
-                          shape: const CircleBorder(),
-                          padding: const EdgeInsets.all(14),
-                        ),
-                        child: _sending
+                        icon: _sending
                             ? SizedBox(
                                 width: 22,
                                 height: 22,
@@ -902,11 +899,12 @@ class _MessagesList extends StatelessWidget {
                     color: isUser
                         ? scheme.primaryContainer
                         : scheme.surfaceContainerHighest,
+                    // Nested radii (CornerLarge 16 / tail 4) — never stadium/999.
                     borderRadius: BorderRadius.only(
-                      topLeft: const Radius.circular(18),
-                      topRight: const Radius.circular(18),
-                      bottomLeft: Radius.circular(isUser ? 18 : 4),
-                      bottomRight: Radius.circular(isUser ? 4 : 18),
+                      topLeft: const Radius.circular(16),
+                      topRight: const Radius.circular(16),
+                      bottomLeft: Radius.circular(isUser ? 16 : 4),
+                      bottomRight: Radius.circular(isUser ? 4 : 16),
                     ),
                   ),
                   child: isUser
@@ -937,9 +935,9 @@ class _MessagesList extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: scheme.primaryContainer,
                     borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      topRight: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
+                      bottomLeft: Radius.circular(16),
                       bottomRight: Radius.circular(4),
                     ),
                   ),
@@ -1000,10 +998,10 @@ class _MessagesList extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: scheme.surfaceContainerHighest,
                     borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      topRight: Radius.circular(18),
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
                       bottomLeft: Radius.circular(4),
-                      bottomRight: Radius.circular(18),
+                      bottomRight: Radius.circular(16),
                     ),
                   ),
                   child: Row(
@@ -1039,10 +1037,10 @@ class _MessagesList extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: scheme.surfaceContainerHighest,
                     borderRadius: const BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      topRight: Radius.circular(18),
+                      topLeft: Radius.circular(16),
+                      topRight: Radius.circular(16),
                       bottomLeft: Radius.circular(4),
-                      bottomRight: Radius.circular(18),
+                      bottomRight: Radius.circular(16),
                     ),
                   ),
                   child: AssistantMarkdownMessage(

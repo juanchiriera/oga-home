@@ -8,7 +8,10 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
 class SharedNotesPage extends StatefulWidget {
-  const SharedNotesPage({super.key});
+  const SharedNotesPage({super.key, this.isActive = true});
+
+  /// When false, the page is offstage in [MainShell]'s [IndexedStack].
+  final bool isActive;
 
   @override
   State<SharedNotesPage> createState() => _SharedNotesPageState();
@@ -31,10 +34,14 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
       return const Scaffold(body: Center(child: Text('Sin sesión')));
     }
 
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final screenPadding = kSanctuaryScreenPadding(context);
+
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(
         context,
+        title: 'Notas',
         actions: [
           IconButton(
             tooltip: 'Enlaces útiles',
@@ -47,155 +54,169 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
           ),
         ],
       ),
-      floatingActionButton: Padding(
-        padding: EdgeInsets.only(
-          bottom: 72 + MediaQuery.paddingOf(context).bottom,
-        ),
-        child: FloatingActionButton.extended(
-          onPressed: () => _openNoteEditor(context),
-          icon: const Icon(Icons.add_rounded),
-          label: const Text('Nueva nota'),
-        ),
+      floatingActionButton: SanctuaryCreateFab(
+        heroTag: 'notes_add_fab',
+        label: 'Agregar nota',
+        isActive: widget.isActive,
+        onPressed: () => _openNoteEditor(context),
       ),
-      body: SanctuaryScrollUnderAppBarFade(
-        child: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
-          stream: FirebaseFirestore.instance
-              .collection('users')
-              .doc(uid)
-              .snapshots(),
-          builder: (context, userSnap) {
-            if (!userSnap.hasData) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            final familyId =
-                userSnap.data!.data()?['activeFamilyId'] as String?;
-            if (familyId == null || familyId.isEmpty) {
-              return const Center(
-                child: Text('Creá o elegí un hogar para gestionar notas.'),
-              );
-            }
-
-            final notesRef = FirebaseFirestore.instance
-                .collection('families')
-                .doc(familyId)
-                .collection('sharedNotes');
-
-            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-              stream: notesRef
-                  .orderBy('updatedAt', descending: true)
-                  .snapshots(),
-              builder: (context, notesSnap) {
-                if (!notesSnap.hasData) {
-                  return const Center(child: CircularProgressIndicator());
-                }
-                final docs = notesSnap.data!.docs;
-                final filtered = docs.where((doc) {
-                  final data = doc.data();
-                  final title = (data['title'] as String? ?? '').toLowerCase();
-                  final content = (data['content'] as String? ?? '')
-                      .toLowerCase();
-                  final query = _searchQuery.toLowerCase();
-                  if (query.isEmpty) {
-                    return true;
-                  }
-                  return title.contains(query) || content.contains(query);
-                }).toList();
-
-                final scheme = Theme.of(context).colorScheme;
-                return ListView(
-                  padding: EdgeInsets.fromLTRB(
-                    24,
-                    MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8,
-                    24,
-                    sanctuaryScrollBottomPadding(context),
+      body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .doc(uid)
+            .snapshots(),
+        builder: (context, userSnap) {
+          if (!userSnap.hasData) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          final familyId = userSnap.data!.data()?['activeFamilyId'] as String?;
+          if (familyId == null || familyId.isEmpty) {
+            return Center(
+              child: Padding(
+                padding: screenPadding,
+                child: Text(
+                  'Creá o elegí un hogar para gestionar notas.',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    color: scheme.onSurfaceVariant,
                   ),
-                  children: [
-                    Text(
-                      'Notas compartidas',
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.4,
-                          ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      'Buscá ideas, listas y acuerdos que viven con tu hogar.',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        height: 1.45,
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    CozyCard(
-                      color: scheme.surfaceContainerHighest,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 4,
-                      ),
-                      child: TextField(
-                        controller: _searchController,
-                        onChanged: (value) {
-                          setState(() => _searchQuery = value.trim());
-                        },
-                        decoration: InputDecoration(
-                          hintText: 'Buscar en tus notas…',
-                          prefixIcon: Icon(
-                            Icons.search_rounded,
-                            color: scheme.outline,
-                          ),
-                          border: InputBorder.none,
-                          contentPadding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 12,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 20),
-                    if (filtered.isEmpty)
-                      CozyCard(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.sticky_note_2_outlined,
-                              size: 48,
-                              color: scheme.primary,
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              _searchQuery.isEmpty
-                                  ? 'Todavía no hay notas compartidas.'
-                                  : 'No encontramos notas para “$_searchQuery”.',
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      ...filtered.map(
-                        (doc) => Padding(
-                          padding: const EdgeInsets.only(bottom: 12),
-                          child: _NoteCard(
-                            doc: doc,
-                            onOpen: () => _openNotePreview(
-                              context,
-                              familyId: familyId,
-                              noteDoc: doc,
-                            ),
-                            onEdit: () =>
-                                _openNoteEditor(context, noteDoc: doc),
-                            onDelete: () => _deleteNote(context, doc.reference),
-                          ),
-                        ),
-                      ),
-                  ],
-                );
-              },
+                ),
+              ),
             );
-          },
-        ),
+          }
+
+          final notesRef = FirebaseFirestore.instance
+              .collection('families')
+              .doc(familyId)
+              .collection('sharedNotes');
+
+          return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+            stream: notesRef.orderBy('updatedAt', descending: true).snapshots(),
+            builder: (context, notesSnap) {
+              if (!notesSnap.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final docs = notesSnap.data!.docs;
+              final filtered = docs.where((doc) {
+                final data = doc.data();
+                final title = (data['title'] as String? ?? '').toLowerCase();
+                final content =
+                    (data['content'] as String? ?? '').toLowerCase();
+                final query = _searchQuery.toLowerCase();
+                if (query.isEmpty) {
+                  return true;
+                }
+                return title.contains(query) || content.contains(query);
+              }).toList();
+
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: screenPadding.copyWith(top: 8, bottom: 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Buscá ideas, listas y acuerdos que viven con tu hogar.',
+                          style: theme.textTheme.bodyLarge?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        SearchBar(
+                          controller: _searchController,
+                          hintText: 'Buscar en tus notas…',
+                          leading: Icon(
+                            Icons.search_rounded,
+                            color: scheme.onSurfaceVariant,
+                          ),
+                          trailing: _searchQuery.isEmpty
+                              ? null
+                              : [
+                                  IconButton(
+                                    tooltip: 'Limpiar búsqueda',
+                                    onPressed: () {
+                                      _searchController.clear();
+                                      setState(() => _searchQuery = '');
+                                    },
+                                    icon: const Icon(Icons.close_rounded),
+                                  ),
+                                ],
+                          onChanged: (value) {
+                            setState(() => _searchQuery = value.trim());
+                          },
+                          elevation: const WidgetStatePropertyAll(6),
+                          shape: const WidgetStatePropertyAll(StadiumBorder()),
+                          constraints: const BoxConstraints(
+                            minHeight: 56,
+                            maxHeight: 56,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: filtered.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: screenPadding,
+                              child: CozyCard.hero(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.sticky_note_2_outlined,
+                                      size: 48,
+                                      color: scheme.primary,
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      _searchQuery.isEmpty
+                                          ? 'Todavía no hay notas compartidas.'
+                                          : 'No encontramos notas para “$_searchQuery”.',
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodyLarge
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          )
+                        : ListView.separated(
+                            padding: screenPadding.copyWith(
+                              top: 8,
+                              bottom: sanctuaryScrollBottomPadding(context),
+                            ),
+                            itemCount: filtered.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 8),
+                            itemBuilder: (context, index) {
+                              final doc = filtered[index];
+                              return _NoteListTile(
+                                doc: doc,
+                                onOpen: () => _openNotePreview(
+                                  context,
+                                  familyId: familyId,
+                                  noteDoc: doc,
+                                ),
+                                onEdit: () =>
+                                    _openNoteEditor(context, noteDoc: doc),
+                                onDelete: () =>
+                                    _deleteNote(context, doc.reference),
+                              );
+                            },
+                          ),
+                  ),
+                ],
+              );
+            },
+          );
+        },
       ),
     );
   }
@@ -262,20 +283,27 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
   ) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Eliminar nota'),
-        content: const Text('Esta acción no se puede deshacer.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Eliminar'),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final scheme = Theme.of(ctx).colorScheme;
+        return AlertDialog(
+          title: const Text('Eliminar nota'),
+          content: const Text('Esta acción no se puede deshacer.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: scheme.error,
+                foregroundColor: scheme.onError,
+              ),
+              onPressed: () => Navigator.of(ctx).pop(true),
+              child: const Text('Eliminar'),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirmed == true) {
@@ -284,8 +312,8 @@ class _SharedNotesPageState extends State<SharedNotesPage> {
   }
 }
 
-class _NoteCard extends StatelessWidget {
-  const _NoteCard({
+class _NoteListTile extends StatelessWidget {
+  const _NoteListTile({
     required this.doc,
     required this.onOpen,
     required this.onEdit,
@@ -299,6 +327,9 @@ class _NoteCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
     final data = doc.data();
     final title = data['title'] as String? ?? '(sin título)';
     final content = data['content'] as String? ?? '';
@@ -307,65 +338,60 @@ class _NoteCard extends StatelessWidget {
         ? 'Recién creado'
         : 'Actualizado ${MaterialLocalizations.of(context).formatShortDate(updatedAt.toDate())}';
 
-    return CozyCard(
-      color: Theme.of(context).colorScheme.surfaceContainerLowest,
-      padding: const EdgeInsets.all(18),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Semantics(
-              button: true,
-              label: 'Vista previa de nota: $title',
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onOpen,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 12),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Semantics(
+                  button: true,
+                  label: 'Vista previa de nota: $title',
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: emphasized.titleMedium),
+                      const SizedBox(height: 4),
+                      NoteMarkdownContent(
+                        text: content,
+                        textStyle: theme.textTheme.bodyMedium?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                          height: 1.4,
+                        ),
+                        linkColor: scheme.primary,
                       ),
-                    ),
-                    NoteMarkdownContent(
-                      text: content,
-                      textStyle: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(
-                            color: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                            height: 1.4,
-                          ),
-                      linkColor: Theme.of(context).colorScheme.primary,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      updatedText,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: Theme.of(context).colorScheme.secondary,
+                      const SizedBox(height: 8),
+                      Text(
+                        updatedText,
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ),
-          PopupMenuButton<String>(
-            onSelected: (value) {
-              if (value == 'edit') {
-                onEdit();
-              } else if (value == 'delete') {
-                onDelete();
-              }
-            },
-            itemBuilder: (context) => const [
-              PopupMenuItem(value: 'edit', child: Text('Editar')),
-              PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+              PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'edit') {
+                    onEdit();
+                  } else if (value == 'delete') {
+                    onDelete();
+                  }
+                },
+                itemBuilder: (context) => const [
+                  PopupMenuItem(value: 'edit', child: Text('Editar')),
+                  PopupMenuItem(value: 'delete', child: Text('Eliminar')),
+                ],
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

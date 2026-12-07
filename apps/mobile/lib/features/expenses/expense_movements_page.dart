@@ -35,6 +35,10 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
   final _searchController = TextEditingController();
   String _searchQuery = '';
 
+  static const _chipShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(8)),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -122,39 +126,33 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
         .collection('families')
         .doc(familyId);
     final scheme = Theme.of(context).colorScheme;
+    final hPad = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Movimientos'),
-      ),
+      appBar: sanctuaryAppBar(context, title: 'Movimientos'),
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: TextField(
+            padding: EdgeInsets.fromLTRB(hPad.left, 8, hPad.right, 0),
+            child: SearchBar(
               controller: _searchController,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                hintText: 'Buscar comercio, nota, categoría…',
-                prefixIcon: const Icon(Icons.search_rounded),
-                suffixIcon: _searchQuery.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Limpiar',
-                        onPressed: () {
-                          _searchController.clear();
-                        },
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-                isDense: true,
-              ),
+              hintText: 'Buscar comercio, nota, categoría…',
+              leading: const Icon(Icons.search_rounded),
+              trailing: [
+                if (_searchQuery.isNotEmpty)
+                  IconButton(
+                    tooltip: 'Limpiar',
+                    onPressed: () {
+                      _searchController.clear();
+                    },
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+              ],
+              onChanged: (_) {},
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+            padding: EdgeInsets.fromLTRB(hPad.left - 8, 8, hPad.right - 8, 0),
             child: Row(
               children: [
                 IconButton(
@@ -163,10 +161,18 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
                   icon: const Icon(Icons.chevron_left_rounded),
                 ),
                 Expanded(
-                  child: OutlinedButton.icon(
-                    onPressed: _pickMonth,
-                    icon: const Icon(Icons.calendar_month_outlined),
-                    label: Text(ExpensesPageState.monthLabel(_monthStart)),
+                  child: Center(
+                    child: FilterChip(
+                      shape: _chipShape,
+                      selected: true,
+                      showCheckmark: false,
+                      avatar: const Icon(
+                        Icons.calendar_month_outlined,
+                        size: 18,
+                      ),
+                      label: Text(ExpensesPageState.monthLabel(_monthStart)),
+                      onSelected: (_) => _pickMonth(),
+                    ),
                   ),
                 ),
                 IconButton(
@@ -177,29 +183,33 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-            child: DropdownButtonFormField<String?>(
-              key: ValueKey<String>('mov-cat-${_categoryKey ?? 'all'}'),
-              initialValue: _categoryKey,
-              decoration: const InputDecoration(
-                labelText: 'Categoría',
-                border: OutlineInputBorder(),
-                isDense: true,
-              ),
-              items: [
-                const DropdownMenuItem<String?>(
-                  value: null,
-                  child: Text('Todas'),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: EdgeInsets.fromLTRB(hPad.left, 8, hPad.right, 0),
+            child: Row(
+              children: [
+                FilterChip(
+                  shape: _chipShape,
+                  label: const Text('Todas'),
+                  selected: _categoryKey == null,
+                  onSelected: (_) => setState(() => _categoryKey = null),
                 ),
                 ...kExpenseCategories.map(
-                  (c) => DropdownMenuItem<String?>(
-                    value: c.key,
-                    child: Text(c.label),
+                  (c) => Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: FilterChip(
+                      shape: _chipShape,
+                      label: Text(c.label),
+                      selected: _categoryKey == c.key,
+                      onSelected: (selected) {
+                        setState(() {
+                          _categoryKey = selected ? c.key : null;
+                        });
+                      },
+                    ),
                   ),
                 ),
               ],
-              onChanged: (value) => setState(() => _categoryKey = value),
             ),
           ),
           Expanded(
@@ -227,19 +237,21 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
                     return Column(
                       children: [
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                          padding: EdgeInsets.fromLTRB(
+                            hPad.left,
+                            8,
+                            hPad.right,
+                            8,
+                          ),
                           child: DropdownButtonFormField<String?>(
                             key: ValueKey<String>(
                               'mov-pm-${_paymentMethodId ?? 'all'}',
                             ),
-                            initialValue:
-                                pmById.containsKey(_paymentMethodId)
+                            initialValue: pmById.containsKey(_paymentMethodId)
                                 ? _paymentMethodId
                                 : null,
                             decoration: const InputDecoration(
                               labelText: 'Método de pago',
-                              border: OutlineInputBorder(),
-                              isDense: true,
                             ),
                             items: [
                               const DropdownMenuItem<String?>(
@@ -264,19 +276,14 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
                           ),
                         ),
                         Expanded(
-                          child: StreamBuilder<
-                            QuerySnapshot<Map<String, dynamic>>
-                          >(
+                          child: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
                             stream: familyRef
                                 .collection('expenses')
                                 .where(
                                   'occurredAt',
                                   isGreaterThanOrEqualTo: monthStartTs,
                                 )
-                                .where(
-                                  'occurredAt',
-                                  isLessThan: monthEndTs,
-                                )
+                                .where('occurredAt', isLessThan: monthEndTs)
                                 .orderBy('occurredAt', descending: true)
                                 .snapshots(),
                             builder: (context, snap) {
@@ -316,160 +323,174 @@ class _ExpenseMovementsPageState extends State<ExpenseMovementsPage> {
                                   })
                                   .toList();
 
-                        if (filtered.isEmpty) {
-                          return Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(24),
-                              child: Text(
-                                'Sin movimientos con estos filtros.',
-                                style: Theme.of(context).textTheme.bodyLarge
-                                    ?.copyWith(
-                                      color: scheme.onSurfaceVariant,
+                              if (filtered.isEmpty) {
+                                return Center(
+                                  child: Padding(
+                                    padding: EdgeInsets.all(hPad.left + 8),
+                                    child: Text(
+                                      'Sin movimientos con estos filtros.',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodyLarge
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                      textAlign: TextAlign.center,
                                     ),
-                                textAlign: TextAlign.center,
-                              ),
-                            ),
-                          );
-                        }
+                                  ),
+                                );
+                              }
 
-                        return ListView.builder(
-                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                          itemCount: filtered.length + 1,
-                          itemBuilder: (context, index) {
-                            if (index == 0) {
-                              return Padding(
-                                padding: const EdgeInsets.only(
-                                  bottom: 10,
-                                  top: 4,
+                              return ListView.builder(
+                                padding: EdgeInsets.fromLTRB(
+                                  hPad.left,
+                                  0,
+                                  hPad.right,
+                                  24 + MediaQuery.paddingOf(context).bottom,
                                 ),
-                                child: Text(
-                                  '${filtered.length} movimiento'
-                                  '${filtered.length == 1 ? '' : 's'}',
-                                  style: Theme.of(context).textTheme.labelLarge
-                                      ?.copyWith(
-                                        color: scheme.onSurfaceVariant,
+                                itemCount: filtered.length + 1,
+                                itemBuilder: (context, index) {
+                                  if (index == 0) {
+                                    return Padding(
+                                      padding: const EdgeInsets.only(
+                                        bottom: 10,
+                                        top: 4,
                                       ),
-                                ),
-                              );
-                            }
-                            final doc = filtered[index - 1];
-                            final data = doc.data();
-                            final amount =
-                                (data['amount'] as num?)?.toDouble() ?? 0;
-                            final currency = normalizeCurrency(
-                              data['currency'] as String?,
-                              fallback: baseCurrency,
-                            );
-                            final categoryKey =
-                                data['categoryKey'] as String? ?? 'other';
-                            final category = kExpenseCategories.firstWhere(
-                              (c) => c.key == categoryKey,
-                              orElse: () => kExpenseCategories.last,
-                            );
-                            final accent = expenseCategoryAccent(
-                              scheme,
-                              category.colorIndex,
-                            );
-                            final merchant = data['merchant'] as String?;
-                            final note = data['note'] as String?;
-                            final occurredAt =
-                                (data['occurredAt'] as Timestamp?)?.toDate();
-                            final pmId = data['paymentMethodId'] as String?;
-                            String pmLine = '';
-                            if (pmId != null && pmById.containsKey(pmId)) {
-                              final pm = pmById[pmId]!;
-                              final pn = pm['name'] as String? ?? '—';
-                              final pt = PaymentMethodTypes.label(
-                                pm['type'] as String? ??
-                                    PaymentMethodTypes.other,
-                              );
-                              pmLine = '\n$pn ($pt)';
-                            } else if (pmId != null) {
-                              pmLine = '\nMétodo desconocido';
-                            }
+                                      child: Text(
+                                        '${filtered.length} movimiento'
+                                        '${filtered.length == 1 ? '' : 's'}',
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelLarge
+                                            ?.copyWith(
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    );
+                                  }
+                                  final doc = filtered[index - 1];
+                                  final data = doc.data();
+                                  final amount =
+                                      (data['amount'] as num?)?.toDouble() ?? 0;
+                                  final currency = normalizeCurrency(
+                                    data['currency'] as String?,
+                                    fallback: baseCurrency,
+                                  );
+                                  final categoryKey =
+                                      data['categoryKey'] as String? ?? 'other';
+                                  final category = kExpenseCategories
+                                      .firstWhere(
+                                        (c) => c.key == categoryKey,
+                                        orElse: () => kExpenseCategories.last,
+                                      );
+                                  final accent = expenseCategoryAccent(
+                                    scheme,
+                                    category.colorIndex,
+                                  );
+                                  final merchant = data['merchant'] as String?;
+                                  final note = data['note'] as String?;
+                                  final occurredAt =
+                                      (data['occurredAt'] as Timestamp?)
+                                          ?.toDate();
+                                  final pmId =
+                                      data['paymentMethodId'] as String?;
+                                  String pmLine = '';
+                                  if (pmId != null &&
+                                      pmById.containsKey(pmId)) {
+                                    final pm = pmById[pmId]!;
+                                    final pn = pm['name'] as String? ?? '—';
+                                    final pt = PaymentMethodTypes.label(
+                                      pm['type'] as String? ??
+                                          PaymentMethodTypes.other,
+                                    );
+                                    pmLine = '\n$pn ($pt)';
+                                  } else if (pmId != null) {
+                                    pmLine = '\nMétodo desconocido';
+                                  }
 
-                            final sub = StringBuffer()
-                              ..write(
-                                '${category.label} • ${_formatExpenseDate(occurredAt ?? DateTime.now())}',
-                              )
-                              ..write(
-                                ' • ${formatMoney(amount, currency, Localizations.localeOf(context))}',
-                              );
-                            final iIdx = data['installmentIndex'] as int?;
-                            final iTot = data['installmentTotal'] as int?;
-                            if (iIdx != null && iTot != null) {
-                              sub.write(' · Cuota $iIdx/$iTot');
-                            }
-                            sub.write(pmLine);
-                            if (note != null && note.trim().isNotEmpty) {
-                              sub.write('\n${note.trim()}');
-                            }
+                                  final sub = StringBuffer()
+                                    ..write(
+                                      '${category.label} • ${_formatExpenseDate(occurredAt ?? DateTime.now())}',
+                                    )
+                                    ..write(
+                                      ' • ${formatMoney(amount, currency, Localizations.localeOf(context))}',
+                                    );
+                                  final iIdx = data['installmentIndex'] as int?;
+                                  final iTot = data['installmentTotal'] as int?;
+                                  if (iIdx != null && iTot != null) {
+                                    sub.write(' · Cuota $iIdx/$iTot');
+                                  }
+                                  sub.write(pmLine);
+                                  if (note != null && note.trim().isNotEmpty) {
+                                    sub.write('\n${note.trim()}');
+                                  }
 
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: CozyCard(
-                                color: scheme.surfaceContainerLowest,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 4,
-                                  vertical: 4,
-                                ),
-                                child: ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: accent.withValues(
-                                      alpha: 0.14,
-                                    ),
-                                    child: Icon(category.icon, color: accent),
-                                  ),
-                                  title: Text(
-                                    merchant != null &&
-                                            merchant.trim().isNotEmpty
-                                        ? merchant.trim()
-                                        : category.label,
-                                  ),
-                                  subtitle: Text(sub.toString()),
-                                  isThreeLine:
-                                      sub.toString().split('\n').length >= 3,
-                                  trailing: PopupMenuButton<String>(
-                                    onSelected: (action) async {
-                                      if (action == 'edit') {
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 8),
+                                    child: ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: CircleAvatar(
+                                        backgroundColor: accent.withValues(
+                                          alpha: 0.14,
+                                        ),
+                                        child: Icon(
+                                          category.icon,
+                                          color: accent,
+                                        ),
+                                      ),
+                                      title: Text(
+                                        merchant != null &&
+                                                merchant.trim().isNotEmpty
+                                            ? merchant.trim()
+                                            : category.label,
+                                        style: context
+                                            .emphasizedTextTheme
+                                            .titleMedium,
+                                      ),
+                                      subtitle: Text(sub.toString()),
+                                      isThreeLine:
+                                          sub.toString().split('\n').length >=
+                                          3,
+                                      trailing: PopupMenuButton<String>(
+                                        onSelected: (action) async {
+                                          if (action == 'edit') {
+                                            await widget.host.upsertExpense(
+                                              context: context,
+                                              familyId: familyId,
+                                              expenseId: doc.id,
+                                              initialData: data,
+                                            );
+                                          } else if (action == 'delete') {
+                                            await widget.host.deleteExpense(
+                                              context,
+                                              familyId,
+                                              doc.id,
+                                            );
+                                          }
+                                        },
+                                        itemBuilder: (context) => const [
+                                          PopupMenuItem(
+                                            value: 'edit',
+                                            child: Text('Editar'),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'delete',
+                                            child: Text('Eliminar'),
+                                          ),
+                                        ],
+                                      ),
+                                      onTap: () async {
                                         await widget.host.upsertExpense(
                                           context: context,
                                           familyId: familyId,
                                           expenseId: doc.id,
                                           initialData: data,
                                         );
-                                      } else if (action == 'delete') {
-                                        await widget.host.deleteExpense(
-                                          context,
-                                          familyId,
-                                          doc.id,
-                                        );
-                                      }
-                                    },
-                                    itemBuilder: (context) => const [
-                                      PopupMenuItem(
-                                        value: 'edit',
-                                        child: Text('Editar'),
-                                      ),
-                                      PopupMenuItem(
-                                        value: 'delete',
-                                        child: Text('Eliminar'),
-                                      ),
-                                    ],
-                                  ),
-                                  onTap: () async {
-                                    await widget.host.upsertExpense(
-                                      context: context,
-                                      familyId: familyId,
-                                      expenseId: doc.id,
-                                      initialData: data,
-                                    );
-                                  },
-                                ),
-                              ),
-                            );
-                          },
-                        );
+                                      },
+                                    ),
+                                  );
+                                },
+                              );
                             },
                           ),
                         ),

@@ -24,13 +24,14 @@ class InvitesListPage extends StatelessWidget {
     final l10n = context.l10n;
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
+    final emphasized = context.emphasizedTextTheme;
+    final padding = kSanctuaryScreenPadding(context);
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       return Scaffold(body: Center(child: Text(l10n.invitesNoSession)));
     }
 
     return Scaffold(
-      extendBodyBehindAppBar: true,
       appBar: sanctuaryAppBar(context, title: l10n.invitesListTitle),
       body: StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
@@ -59,21 +60,24 @@ class InvitesListPage extends StatelessWidget {
               }
               final docs = invSnap.data!.docs;
               final bottom = 32 + MediaQuery.paddingOf(context).bottom;
-              final top = MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 8;
 
               if (docs.isEmpty) {
                 return ListView(
-                  padding: EdgeInsets.fromLTRB(24, top, 24, bottom),
+                  padding: EdgeInsets.fromLTRB(
+                    padding.left,
+                    16,
+                    padding.right,
+                    bottom,
+                  ),
                   children: [
-                    CozyCard(
+                    CozyCard.hero(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           Text(
                             l10n.invitesEmptyTitle,
-                            style: theme.textTheme.titleMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
-                              color: scheme.primary,
+                            style: emphasized.titleMedium?.copyWith(
+                              color: scheme.onSurface,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -81,13 +85,14 @@ class InvitesListPage extends StatelessWidget {
                             l10n.invitesEmptyDescription,
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: scheme.onSurfaceVariant,
-                              height: 1.45,
                             ),
                           ),
                           const SizedBox(height: 16),
                           FilledButton(
-                            onPressed: () =>
-                                createAndShowFamilyInviteLink(context, familyId),
+                            onPressed: () => createAndShowFamilyInviteLink(
+                              context,
+                              familyId,
+                            ),
                             child: Text(l10n.homeGenerateInvite),
                           ),
                         ],
@@ -97,14 +102,17 @@ class InvitesListPage extends StatelessWidget {
                 );
               }
               return ListView(
-                padding: EdgeInsets.fromLTRB(24, top, 24, bottom),
+                padding: EdgeInsets.fromLTRB(
+                  padding.left,
+                  16,
+                  padding.right,
+                  bottom,
+                ),
                 children: [
-                  CozyCard(
-                    child: Text(
-                      l10n.invitesPendingIntro,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
+                  Text(
+                    l10n.invitesPendingIntro,
+                    style: theme.textTheme.bodyMedium?.copyWith(
+                      color: scheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -113,50 +121,33 @@ class InvitesListPage extends StatelessWidget {
                     final exp = data['expiresAt'];
                     final expLabel = _formatExpiry(context, exp);
                     return Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: CozyCard(
-                        color: scheme.surfaceContainerLowest,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 14,
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: CircleAvatar(
+                          radius: 16,
+                          backgroundColor: scheme.secondaryContainer,
+                          child: Icon(
+                            Icons.mail_outline_rounded,
+                            color: scheme.onSecondaryContainer,
+                            size: 18,
+                          ),
                         ),
-                        child: Row(
-                          children: [
-                            CircleAvatar(
-                              radius: 16,
-                              backgroundColor: scheme.secondaryContainer,
-                              child: Icon(
-                                Icons.mail_outline_rounded,
-                                color: scheme.secondary,
-                                size: 18,
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Invitación ${d.id.substring(0, 6)}…',
-                                    style: theme.textTheme.titleSmall?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    l10n.invitesExpiresLabel(expLabel),
-                                    style: theme.textTheme.bodySmall?.copyWith(
-                                      color: scheme.onSurfaceVariant,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            IconButton(
-                              icon: const Icon(Icons.cancel_outlined),
-                              onPressed: () => _revoke(context, familyId, d.id),
-                            ),
-                          ],
+                        title: Text(
+                          'Invitación ${d.id.substring(0, 6)}…',
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            color: scheme.onSurface,
+                          ),
+                        ),
+                        subtitle: Text(
+                          l10n.invitesExpiresLabel(expLabel),
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: scheme.onSurfaceVariant,
+                          ),
+                        ),
+                        trailing: IconButton(
+                          icon: const Icon(Icons.cancel_outlined),
+                          onPressed: () => _revoke(context, familyId, d.id),
                         ),
                       ),
                     );

@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_lifecycle.dart';
 import 'package:oga/features/expenses/expense_list_models.dart';
 import 'package:oga/features/expenses/expenses_full_month_list_page.dart';
@@ -33,6 +34,7 @@ void main() {
 
     await tester.pumpWidget(
       MaterialApp(
+        theme: craftrLightTheme(),
         home: ExpensesFullMonthListPage(
           monthLabel: 'mayo 2026',
           entries: entries,

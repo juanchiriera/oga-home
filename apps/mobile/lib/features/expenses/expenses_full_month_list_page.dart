@@ -1,3 +1,4 @@
+import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_categories.dart';
 import 'package:oga/features/expenses/expense_lifecycle.dart';
 import 'package:oga/features/expenses/expense_list_models.dart';
@@ -34,6 +35,10 @@ class ExpensesFullMonthListPage extends StatefulWidget {
 class _ExpensesFullMonthListPageState extends State<ExpensesFullMonthListPage> {
   String? _categoryFilter;
   late List<ExpenseListEntry> _entries;
+
+  static const _chipShape = RoundedRectangleBorder(
+    borderRadius: BorderRadius.all(Radius.circular(8)),
+  );
 
   @override
   void initState() {
@@ -87,18 +92,23 @@ class _ExpensesFullMonthListPageState extends State<ExpensesFullMonthListPage> {
   Widget build(BuildContext context) {
     final locale = Localizations.localeOf(context);
     final visible = _visibleEntries;
+    final hPad = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      appBar: AppBar(title: Text('Todos los gastos · ${widget.monthLabel}')),
+      appBar: sanctuaryAppBar(
+        context,
+        title: 'Todos los gastos · ${widget.monthLabel}',
+      ),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+            padding: EdgeInsets.fromLTRB(hPad.left, 12, hPad.right, 4),
             child: Row(
               children: [
                 FilterChip(
+                  shape: _chipShape,
                   label: const Text('Todas'),
                   selected: _categoryFilter == null,
                   onSelected: (_) => setState(() => _categoryFilter = null),
@@ -109,6 +119,7 @@ class _ExpensesFullMonthListPageState extends State<ExpensesFullMonthListPage> {
                       (c) => Padding(
                         padding: const EdgeInsets.only(left: 8),
                         child: FilterChip(
+                          shape: _chipShape,
                           label: Text(c.label),
                           selected: _categoryFilter == c.key,
                           onSelected: (selected) {
@@ -134,9 +145,9 @@ class _ExpensesFullMonthListPageState extends State<ExpensesFullMonthListPage> {
                   )
                 : ListView.builder(
                     padding: EdgeInsets.fromLTRB(
-                      16,
+                      hPad.left,
                       8,
-                      16,
+                      hPad.right,
                       24 + MediaQuery.paddingOf(context).bottom,
                     ),
                     itemCount: visible.length,
@@ -183,7 +194,9 @@ class _ExpensesFullMonthListPageState extends State<ExpensesFullMonthListPage> {
                                 return;
                               }
                               setState(() {
-                                final i = _entries.indexWhere((x) => x.id == e.id);
+                                final i = _entries.indexWhere(
+                                  (x) => x.id == e.id,
+                                );
                                 if (i >= 0) {
                                   _entries[i] = _entries[i].copyWithData(
                                     <String, dynamic>{

@@ -1,6 +1,6 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
+import 'package:oga/design_system/theme.dart';
 import 'package:flutter/material.dart';
 
 /// Logo de marca (`assets/branding/app_logo.png`), alineado con la paleta del design system.
@@ -21,118 +21,61 @@ class AppBrandLogo extends StatelessWidget {
   }
 }
 
-/// Horizontal padding aligned with `docs/pantallas` stitch layouts (24–32px).
-const EdgeInsets kSanctuaryScreenPadding = EdgeInsets.symmetric(horizontal: 24);
+/// Horizontal screen padding: 16 dp compact (&lt;600), 24 dp medium+.
+EdgeInsets kSanctuaryScreenPadding(BuildContext context) {
+  final width = MediaQuery.sizeOf(context).width;
+  final horizontal = width < 600 ? 16.0 : 24.0;
+  return EdgeInsets.symmetric(horizontal: horizontal);
+}
 
-/// Debe coincidir con [sanctuaryAppBar] `toolbarHeight`.
-const double kSanctuaryAppBarToolbarHeight = 100;
+/// Debe coincidir con [sanctuaryAppBar] `toolbarHeight` (logo + page title).
+const double kSanctuaryAppBarToolbarHeight = 92;
 
-/// Extra scroll padding so content clears [SanctuaryBottomNav] + safe area.
+/// Brand mark height inside [sanctuaryAppBar].
+const double kSanctuaryAppBarLogoHeight = 52;
+
+/// Extra scroll padding so content clears the shell bottom nav + safe area.
 double sanctuaryScrollBottomPadding(BuildContext context) =>
     108 + MediaQuery.paddingOf(context).bottom;
 
-/// Vertical extent where list content scrolls under [sanctuaryAppBar].
-double sanctuaryAppBarScrollFadeHeight(BuildContext context) =>
-    MediaQuery.paddingOf(context).top + kSanctuaryAppBarToolbarHeight + 24;
-
-/// Soft mask so scrolled content fades under the frosted app bar.
-class SanctuaryScrollUnderAppBarFade extends StatelessWidget {
-  const SanctuaryScrollUnderAppBarFade({
-    super.key,
-    required this.child,
-    this.fadeHeight,
-  });
-
-  final Widget child;
-  final double? fadeHeight;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final h = fadeHeight ?? sanctuaryAppBarScrollFadeHeight(context);
-    final base = Theme.of(context).scaffoldBackgroundColor;
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        child,
-        Align(
-          alignment: Alignment.topCenter,
-          child: SizedBox(
-            height: h,
-            width: double.infinity,
-            child: IgnorePointer(
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Color.lerp(
-                        base,
-                        scheme.surface,
-                        0.35,
-                      )!.withValues(alpha: 1),
-                      base.withValues(alpha: 0.5),
-                      base.withValues(alpha: 0),
-                    ],
-                    stops: const [0.2, 0.57, 1.0],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Gradient above the bottom [NavigationBar]: content tucks behind while scrolling.
-class SanctuaryNavBarScrollFade extends StatelessWidget {
-  const SanctuaryNavBarScrollFade({super.key});
-
-  static const double height = 100;
-
-  @override
-  Widget build(BuildContext context) {
-    final base = Theme.of(context).scaffoldBackgroundColor;
-    return Align(
-      alignment: Alignment.bottomCenter,
-      child: SizedBox(
-        height: height,
-        width: double.infinity,
-        child: IgnorePointer(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.bottomCenter,
-                end: Alignment.topCenter,
-                colors: [
-                  base,
-                  base.withValues(alpha: 0.88),
-                  base.withValues(alpha: 0),
-                ],
-                stops: const [0.0, 0.38, 1.0],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Shared FAB spacing token to keep distance from [SanctuaryBottomNav].
+/// Extra FAB lift when the shell assistant FAB is also visible (stacked FABs).
+///
+/// Child tab scaffolds already sit above the shell [NavigationBar], so this
+/// offset is only needed to clear a peer FAB — not the nav bar itself.
 const double kSanctuaryFabBottomOffset = 72;
 
-/// Bottom inset for FABs that keeps them above nav/safe area and keyboard.
-double sanctuaryFabBottomInset(BuildContext context) {
+/// Default FAB lift above the shell chrome when no assistant FAB is stacked.
+const double kSanctuaryFabCompactBottomOffset = 16;
+
+/// Compact FAB lift when using a navigation rail (no bottom bar).
+const double kSanctuaryFabRailBottomOffset = 16;
+
+/// Bottom inset for FABs that keeps them above shell chrome / keyboard.
+///
+/// Pass [clearShellAssistantFab] when the shell is also showing its assistant
+/// FAB so create FABs stack above it. Without a subscription (or when the
+/// assistant FAB is hidden), omit that flag so the create FAB sits in the
+/// lower slot instead of leaving a fixed empty gap.
+double sanctuaryFabBottomInset(
+  BuildContext context, {
+  bool clearShellAssistantFab = false,
+}) {
   final mediaQuery = MediaQuery.of(context);
-  return kSanctuaryFabBottomOffset +
+  final double aboveChrome;
+  if (mediaQuery.size.width >= 840) {
+    aboveChrome = kSanctuaryFabRailBottomOffset;
+  } else if (clearShellAssistantFab) {
+    aboveChrome = kSanctuaryFabBottomOffset;
+  } else {
+    aboveChrome = kSanctuaryFabCompactBottomOffset;
+  }
+  return aboveChrome +
       math.max(mediaQuery.padding.bottom, mediaQuery.viewInsets.bottom);
 }
 
-/// Frosted app bar matching dashboard / despensa / notas references.
+/// Brand app bar: logo + page [title] (or tagline when title is the default).
+///
+/// Opaque `surfaceContainer` from [AppBarTheme] — no glass/blur.
 PreferredSizeWidget sanctuaryAppBar(
   BuildContext context, {
   String title = 'Oga',
@@ -142,6 +85,8 @@ PreferredSizeWidget sanctuaryAppBar(
 }) {
   final scheme = Theme.of(context).colorScheme;
   final theme = Theme.of(context);
+  final isBrandDefault = title.trim().isEmpty || title == 'Oga';
+  final subtitle = isBrandDefault ? 'the housekeeper' : title;
   return AppBar(
     toolbarHeight: kSanctuaryAppBarToolbarHeight,
     leading: leading,
@@ -149,169 +94,175 @@ PreferredSizeWidget sanctuaryAppBar(
     title: Column(
       mainAxisSize: MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
-      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        const SizedBox(height: 8),
-        const AppBrandLogo(height: 80),
+        const AppBrandLogo(height: kSanctuaryAppBarLogoHeight),
+        const SizedBox(height: 2),
         Text(
-          'the housekeeper',
+          subtitle,
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelSmall?.copyWith(
-            fontSize: 12,
-            fontStyle: FontStyle.italic,
-            fontWeight: FontWeight.w500,
-            color: scheme.primary.withValues(alpha: 0.9),
-            letterSpacing: 0.3,
-            height: 1.0,
+          style: theme.textTheme.labelMedium?.copyWith(
+            color: scheme.primary,
+            fontStyle: isBrandDefault ? FontStyle.italic : FontStyle.normal,
+            fontWeight: isBrandDefault ? FontWeight.w500 : FontWeight.w600,
+            letterSpacing: isBrandDefault ? 0.3 : 0.1,
+            height: 1.1,
           ),
         ),
       ],
     ),
     centerTitle: centerTitle,
     actions: actions,
-    flexibleSpace: ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: scheme.surface.withValues(alpha: 0.82),
-            boxShadow: [
-              BoxShadow(
-                color: scheme.shadow.withValues(alpha: 0.05),
-                blurRadius: 30,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ),
-    backgroundColor: Colors.transparent,
-    elevation: 0,
-    scrolledUnderElevation: 0,
   );
 }
 
-/// Hero strip: primary → primaryContainer gradient (dashboard reference).
-class SanctuaryAssistantHero extends StatelessWidget {
-  const SanctuaryAssistantHero({
+/// Publishes whether create FABs must clear a shell assistant FAB.
+///
+/// Provided by [MainShell]; [SanctuaryCreateFab] reads it so tab pages do not
+/// hard-code subscription / entitlement layout.
+class SanctuaryFabLayout extends InheritedWidget {
+  const SanctuaryFabLayout({
     super.key,
-    required this.greetingLine,
-    required this.subtitle,
-    this.badgeLabel = 'Asistente del hogar',
+    required this.clearShellAssistantFab,
+    required super.child,
   });
 
-  final String greetingLine;
-  final String subtitle;
-  final String badgeLabel;
+  final bool clearShellAssistantFab;
+
+  static bool clearShellAssistantFabOf(BuildContext context) {
+    return context
+            .dependOnInheritedWidgetOfExactType<SanctuaryFabLayout>()
+            ?.clearShellAssistantFab ??
+        false;
+  }
+
+  @override
+  bool updateShouldNotify(SanctuaryFabLayout oldWidget) =>
+      clearShellAssistantFab != oldWidget.clearShellAssistantFab;
+}
+
+/// Duration for create-FAB entrance (aligned with Scaffold FAB scaling).
+@visibleForTesting
+const Duration kSanctuaryFabEntranceDuration = Duration(milliseconds: 180);
+
+/// Shared create FAB for shell tabs (stock / expenses / recipes / notes).
+///
+/// Extended M3 FAB: `primaryContainer`, CornerLarge (16), emphasized label.
+/// Uses the same scale + fade entrance as the shell assistant FAB when the
+/// hosting tab becomes active. Bottom inset grows only while the shell
+/// assistant FAB is visible so accounts without that entitlement keep the
+/// create FAB in the lower slot.
+class SanctuaryCreateFab extends StatefulWidget {
+  const SanctuaryCreateFab({
+    super.key,
+    required this.heroTag,
+    required this.label,
+    required this.onPressed,
+    this.icon = Icons.add_rounded,
+    this.clearShellAssistantFab,
+    this.isActive = true,
+  });
+
+  /// Unique tag — required because [IndexedStack] keeps sibling FABs mounted.
+  final Object heroTag;
+  final String label;
+  final VoidCallback onPressed;
+  final IconData icon;
+
+  /// Override for tests; defaults to [SanctuaryFabLayout.clearShellAssistantFabOf].
+  final bool? clearShellAssistantFab;
+
+  /// When false (inactive IndexedStack tab), the FAB stays collapsed; becoming
+  /// true replays the Material-style entrance animation.
+  final bool isActive;
+
+  @override
+  State<SanctuaryCreateFab> createState() => _SanctuaryCreateFabState();
+}
+
+class _SanctuaryCreateFabState extends State<SanctuaryCreateFab>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _controller;
+  late final Animation<double> _scale;
+  late final Animation<double> _opacity;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: kSanctuaryFabEntranceDuration,
+      value: widget.isActive ? 1 : 0,
+    );
+    // Match Scaffold's scaling FAB animator: ease-out scale, ease-in fade.
+    _scale = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
+    _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
+  }
+
+  @override
+  void didUpdateWidget(covariant SanctuaryCreateFab oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.isActive == oldWidget.isActive) {
+      return;
+    }
+    if (widget.isActive) {
+      _controller.forward(from: 0);
+    } else {
+      _controller.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final onPrimary = scheme.onPrimary;
-    final theme = Theme.of(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(28),
-      clipBehavior: Clip.antiAlias,
-      child: Stack(
-        clipBehavior: Clip.hardEdge,
-        children: [
-          Positioned.fill(
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                  colors: [scheme.primary, scheme.primaryContainer],
-                ),
+    // Contraste sobre primaryContainer: cream/surface en light, on-container en dark.
+    final onFab = scheme.brightness == Brightness.light
+        ? scheme.surface
+        : scheme.onPrimaryContainer;
+    final clearAssistant =
+        widget.clearShellAssistantFab ??
+        SanctuaryFabLayout.clearShellAssistantFabOf(context);
+    return FadeTransition(
+      opacity: _opacity,
+      child: ScaleTransition(
+        scale: _scale,
+        alignment: Alignment.center,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: sanctuaryFabBottomInset(
+              context,
+              clearShellAssistantFab: clearAssistant,
+            ),
+          ),
+          child: FloatingActionButton.extended(
+            heroTag: widget.heroTag,
+            onPressed: widget.onPressed,
+            backgroundColor: scheme.primaryContainer,
+            foregroundColor: onFab,
+            icon: Icon(widget.icon, color: onFab),
+            label: Text(
+              widget.label,
+              style: context.emphasizedTextTheme.labelLarge?.copyWith(
+                color: onFab,
               ),
             ),
           ),
-          Positioned(
-            right: -48,
-            top: -48,
-            child: IgnorePointer(
-              child: Container(
-                width: 180,
-                height: 180,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: scheme.tertiaryContainer.withValues(alpha: 0.28),
-                ),
-              ),
-            ),
-          ),
-          Positioned(
-            right: 28,
-            bottom: -36,
-            child: IgnorePointer(
-              child: Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: scheme.secondaryContainer.withValues(alpha: 0.18),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(24, 22, 24, 26),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      Icons.auto_awesome_rounded,
-                      size: 20,
-                      color: const Color(0xFFFFDDB3).withValues(alpha: 0.95),
-                    ),
-                    const SizedBox(width: 8),
-                    Flexible(
-                      child: Text(
-                        badgeLabel,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: onPrimary.withValues(alpha: 0.85),
-                          letterSpacing: 1.0,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  greetingLine,
-                  style: theme.textTheme.headlineMedium?.copyWith(
-                    color: onPrimary,
-                    fontWeight: FontWeight.w800,
-                    height: 1.12,
-                    letterSpacing: -0.8,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  subtitle,
-                  style: theme.textTheme.bodyLarge?.copyWith(
-                    color: onPrimary.withValues(alpha: 0.92),
-                    height: 1.45,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }
 }
 
-/// Floating bottom bar with blur (dashboard_principal bottom nav reference).
+/// Opaque bottom destination strip (tests / legacy). Prefer shell [NavigationBar].
+///
+/// No backdrop blur — M3 uses solid `surfaceContainer`.
 class SanctuaryBottomNav extends StatelessWidget {
   const SanctuaryBottomNav({
     super.key,
@@ -328,103 +279,74 @@ class SanctuaryBottomNav extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, 0, 20, 12 + bottomInset),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(28),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: scheme.surface.withValues(alpha: 0.72),
-              boxShadow: [
-                BoxShadow(
-                  color: scheme.shadow.withValues(alpha: 0.07),
-                  blurRadius: 40,
-                  offset: const Offset(0, -10),
-                ),
-              ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(destinations.length, (i) {
-                  final d = destinations[i];
-                  final selected = i == currentIndex;
-                  return Expanded(
-                    child: Semantics(
-                      button: true,
-                      selected: selected,
-                      label: d.label,
-                      onTapHint: 'Abrir ${d.label}',
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minHeight: kMinInteractiveDimension,
-                        ),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(999),
-                          onTap: () => onSelect(i),
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 220),
-                                curve: Curves.easeOutCubic,
-                                width: selected ? 52 : 48,
-                                height: selected ? 52 : 48,
-                                decoration: BoxDecoration(
-                                  color: selected
-                                      ? scheme.primary
-                                      : Colors.transparent,
-                                  shape: BoxShape.circle,
-                                  boxShadow: selected
-                                      ? [
-                                          BoxShadow(
-                                            color: scheme.primary.withValues(
-                                              alpha: 0.35,
-                                            ),
-                                            blurRadius: 18,
-                                            offset: const Offset(0, 6),
-                                          ),
-                                        ]
-                                      : null,
-                                ),
-                                child: Icon(
-                                  selected ? d.selectedIcon : d.icon,
-                                  size: selected ? 26 : 24,
-                                  color: selected
-                                      ? scheme.onPrimary
-                                      : scheme.onSurfaceVariant,
-                                ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                d.label,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      fontWeight: selected
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: selected
-                                          ? scheme.primary
-                                          : scheme.onSurfaceVariant,
-                                      fontSize: 10.5,
-                                      letterSpacing: 0.2,
-                                    ),
-                              ),
-                            ],
+    return Material(
+      color: scheme.surfaceContainer,
+      elevation: 3,
+      shadowColor: scheme.shadow.withValues(alpha: 0.18),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(8, 8, 8, 8 + bottomInset),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: List.generate(destinations.length, (i) {
+            final d = destinations[i];
+            final selected = i == currentIndex;
+            return Expanded(
+              child: Semantics(
+                button: true,
+                selected: selected,
+                label: d.label,
+                onTapHint: 'Abrir ${d.label}',
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(
+                    minHeight: kMinInteractiveDimension,
+                  ),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => onSelect(i),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 200),
+                          curve: Curves.easeOutCubic,
+                          width: 56,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: selected
+                                ? scheme.secondaryContainer
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Icon(
+                            selected ? d.selectedIcon : d.icon,
+                            size: 24,
+                            color: selected
+                                ? scheme.onSecondaryContainer
+                                : scheme.onSurfaceVariant,
                           ),
                         ),
-                      ),
+                        const SizedBox(height: 4),
+                        Text(
+                          d.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                fontWeight: selected
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: selected
+                                    ? scheme.secondary
+                                    : scheme.onSurfaceVariant,
+                              ),
+                        ),
+                      ],
                     ),
-                  );
-                }),
+                  ),
+                ),
               ),
-            ),
-          ),
+            );
+          }),
         ),
       ),
     );

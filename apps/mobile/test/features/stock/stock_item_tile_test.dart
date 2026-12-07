@@ -1,3 +1,4 @@
+import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/stock/stock_list_page.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,7 @@ void main() {
     required Future<void> Function() onDelete,
   }) {
     return MaterialApp(
+      theme: craftrLightTheme(),
       home: Scaffold(
         body: StockItemTile(
           name: 'Leche',

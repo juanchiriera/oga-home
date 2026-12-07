@@ -14,7 +14,7 @@ void main() {
       ),
     );
 
-    expect(find.byType(FilledButton), findsOneWidget);
+    expect(find.byType(OutlinedButton), findsOneWidget);
     expect(find.text(ImportRecipeFromUrlButton.buttonText), findsOneWidget);
     expect(find.text('Importar desde la web'), findsNothing);
     expect(

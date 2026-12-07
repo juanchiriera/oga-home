@@ -1,27 +1,40 @@
 import 'package:flutter/material.dart';
 
+/// Default filled card: M3 CornerMedium (12 dp) via [CardTheme].
+///
+/// Use [CozyCard.hero] for empty-state / focal containers (CornerExtraLarge 28).
 class CozyCard extends StatelessWidget {
   const CozyCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(20),
+    this.padding = const EdgeInsets.all(16),
     this.color,
-  });
+  }) : _radius = 12;
+
+  /// Emphasized container for empty states and single-topic callouts.
+  const CozyCard.hero({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.color,
+  }) : _radius = 28;
 
   final Widget child;
   final EdgeInsetsGeometry padding;
   final Color? color;
+  final double _radius;
 
   @override
   Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Container(
-      padding: padding,
-      decoration: BoxDecoration(
-        color: color ?? scheme.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(28),
+    return Card(
+      color: color,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_radius),
       ),
-      child: child,
+      child: Padding(
+        padding: padding,
+        child: child,
+      ),
     );
   }
 }
@@ -32,21 +45,26 @@ class CozyPrimaryButton extends StatelessWidget {
     required this.onPressed,
     required this.label,
     required this.icon,
+    this.fullWidth = false,
   });
 
   final VoidCallback? onPressed;
   final String label;
   final IconData icon;
 
+  /// When true, stretches to the parent's max width (e.g. form CTAs).
+  final bool fullWidth;
+
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: double.infinity,
-      child: FilledButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon),
-        label: Text(label),
-      ),
+    final button = FilledButton.icon(
+      onPressed: onPressed,
+      icon: Icon(icon),
+      label: Text(label),
     );
+    if (fullWidth) {
+      return SizedBox(width: double.infinity, child: button);
+    }
+    return button;
   }
 }
