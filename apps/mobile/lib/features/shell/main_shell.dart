@@ -265,7 +265,7 @@ class _MainShellState extends State<MainShell> {
     final scheme = Theme.of(context).colorScheme;
     final pages = <Widget>[
       _captureTabScroll(0, HomeDashboardPage(flavor: flavor)),
-      _captureTabScroll(1, StockListPage(isActive: selectedIndex == 1)),
+      _captureTabScroll(1, const StockListPage()),
       _captureTabScroll(2, ExpensesPage(isActive: selectedIndex == 2)),
       _captureTabScroll(3, RecipesPage(isActive: selectedIndex == 3)),
       _captureTabScroll(4, SharedNotesPage(isActive: selectedIndex == 4)),

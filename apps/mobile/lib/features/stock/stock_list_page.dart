@@ -58,11 +58,21 @@ enum StockViewFilter {
   };
 }
 
-class StockListPage extends StatefulWidget {
-  const StockListPage({super.key, this.isActive = true});
+/// Candidate shown while typing a new stock item name.
+class StockItemCandidate {
+  const StockItemCandidate({
+    required this.id,
+    required this.name,
+    required this.level,
+  });
 
-  /// When false, the page is offstage in [MainShell]'s [IndexedStack].
-  final bool isActive;
+  final String id;
+  final String name;
+  final StockLevel level;
+}
+
+class StockListPage extends StatefulWidget {
+  const StockListPage({super.key});
 
   @override
   State<StockListPage> createState() => _StockListPageState();
@@ -117,6 +127,40 @@ class StockListPage extends StatefulWidget {
     return counts;
   }
 
+  /// Filters existing pantry items by name (add/search flows).
+  static List<StockItemCandidate> matchStockItems(
+    String query,
+    Iterable<StockItemCandidate> items, {
+    int limit = 8,
+  }) {
+    final q = query.trim().toLowerCase();
+    if (q.isEmpty || limit <= 0) {
+      return const [];
+    }
+    final matches = <StockItemCandidate>[];
+    for (final item in items) {
+      if (item.name.toLowerCase().contains(q)) {
+        matches.add(item);
+        if (matches.length >= limit) {
+          break;
+        }
+      }
+    }
+    return matches;
+  }
+
+  /// True when the search query has no name matches and can offer create.
+  static bool canCreateFromSearch(
+    String query,
+    Iterable<StockItemCandidate> items,
+  ) {
+    final q = query.trim();
+    if (q.isEmpty) {
+      return false;
+    }
+    return matchStockItems(q, items, limit: 1).isEmpty;
+  }
+
   static Future<void> _showSettings(
     BuildContext context, {
     required DocumentReference<Map<String, dynamic>> familyRef,
@@ -162,62 +206,17 @@ class StockListPage extends StatefulWidget {
     }, SetOptions(merge: true));
   }
 
-  static Future<void> _addItem(BuildContext context) async {
+  static Future<void> _createItem({
+    required String familyId,
+    required String name,
+    required StockLevel level,
+  }) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       return;
     }
-    final user = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .get();
-    final familyId = user.data()?['activeFamilyId'] as String?;
-    if (familyId == null || familyId.isEmpty || !context.mounted) {
-      return;
-    }
-    var name = '';
-    var level = StockLevel.hay;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setLocal) {
-          return AlertDialog(
-            title: const Text('Nuevo ítem'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                TextField(
-                  autofocus: true,
-                  decoration: const InputDecoration(labelText: 'Nombre'),
-                  onChanged: (v) => name = v,
-                ),
-                const SizedBox(height: 12),
-                Text('Estado', style: Theme.of(ctx).textTheme.labelLarge),
-                SegmentedButton<StockLevel>(
-                  segments: StockLevel.values
-                      .map((e) => ButtonSegment(value: e, label: Text(e.label)))
-                      .toList(),
-                  selected: {level},
-                  onSelectionChanged: (s) => setLocal(() => level = s.first),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(ctx, false),
-                child: const Text('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(ctx, true),
-                child: const Text('Guardar'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-    if (ok != true || name.trim().isEmpty || !context.mounted) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) {
       return;
     }
     await FirebaseFirestore.instance
@@ -225,7 +224,7 @@ class StockListPage extends StatefulWidget {
         .doc(familyId)
         .collection('stockItems')
         .add({
-          'name': name.trim(),
+          'name': trimmed,
           'state': level.name,
           'updatedAt': FieldValue.serverTimestamp(),
           'updatedBy': uid,
@@ -333,7 +332,16 @@ class StockListPage extends StatefulWidget {
 class _StockListPageState extends State<StockListPage> {
   final _searchController = TextEditingController();
   String _query = '';
+  StockLevel _addLevel = StockLevel.hay;
   StockViewFilter _selectedFilter = StockViewFilter.all;
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() {
+      _query = '';
+      _addLevel = StockLevel.hay;
+    });
+  }
 
   @override
   void dispose() {
@@ -414,6 +422,15 @@ class _StockListPageState extends State<StockListPage> {
                         ),
                       )
                       .toList();
+                  final candidates = parsed
+                      .map(
+                        (item) => StockItemCandidate(
+                          id: item.doc.id,
+                          name: item.name,
+                          level: item.level,
+                        ),
+                      )
+                      .toList();
                   final counts = StockListPage.buildFilterCounts(
                     parsed.map((item) => item.level),
                     includeLow: includeLow,
@@ -437,18 +454,21 @@ class _StockListPageState extends State<StockListPage> {
                             )
                             .toList();
                   final hasItems = filtered.isNotEmpty;
+                  final canCreate = StockListPage.canCreateFromSearch(
+                    _query,
+                    candidates,
+                  );
                   final emptyMessage = _query.isEmpty
                       ? switch (_selectedFilter) {
-                          StockViewFilter.all => 'No hay ítems en stock.',
+                          StockViewFilter.all =>
+                            'No hay ítems. Buscá arriba para agregar.',
                           StockViewFilter.inStock => 'No hay ítems en stock.',
                           StockViewFilter.missing =>
                             'Nada pendiente para comprar.',
                         }
-                      : 'No hay coincidencias para “$_query”.';
-                  final showEmptyCta =
-                      !hasItems &&
-                      _query.isEmpty &&
-                      _selectedFilter == StockViewFilter.all;
+                      : canCreate
+                      ? 'No hay coincidencias para “$_query”.'
+                      : 'No hay coincidencias en ${_selectedFilter.label.toLowerCase()}.';
 
                   return Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -460,7 +480,7 @@ class _StockListPageState extends State<StockListPage> {
                           children: [
                             SearchBar(
                               controller: _searchController,
-                              hintText: 'Buscar en la despensa…',
+                              hintText: 'Buscar o agregar…',
                               leading: Icon(
                                 Icons.search_rounded,
                                 color: scheme.onSurfaceVariant,
@@ -470,10 +490,7 @@ class _StockListPageState extends State<StockListPage> {
                                   : [
                                       IconButton(
                                         tooltip: 'Limpiar búsqueda',
-                                        onPressed: () {
-                                          _searchController.clear();
-                                          setState(() => _query = '');
-                                        },
+                                        onPressed: _clearSearch,
                                         icon: const Icon(Icons.close_rounded),
                                       ),
                                     ],
@@ -488,6 +505,26 @@ class _StockListPageState extends State<StockListPage> {
                                 maxHeight: 56,
                               ),
                             ),
+                            if (canCreate) ...[
+                              const SizedBox(height: 12),
+                              _StockCreateFromSearchCard(
+                                name: _query,
+                                level: _addLevel,
+                                onLevelChanged: (level) =>
+                                    setState(() => _addLevel = level),
+                                onCreate: () async {
+                                  await StockListPage._createItem(
+                                    familyId: familyId,
+                                    name: _query,
+                                    level: _addLevel,
+                                  );
+                                  if (!mounted) {
+                                    return;
+                                  }
+                                  _clearSearch();
+                                },
+                              ),
+                            ],
                             const SizedBox(height: 12),
                             _StockSyncBanner(snapshot: q.data!),
                             const SizedBox(height: 8),
@@ -594,27 +631,13 @@ class _StockListPageState extends State<StockListPage> {
                                 child: Padding(
                                   padding: screenPadding,
                                   child: CozyCard.hero(
-                                    child: Column(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Text(
-                                          emptyMessage,
-                                          textAlign: TextAlign.center,
-                                          style: theme.textTheme.bodyLarge
-                                              ?.copyWith(
-                                                color: scheme.onSurfaceVariant,
-                                              ),
-                                        ),
-                                        if (showEmptyCta) ...[
-                                          const SizedBox(height: 16),
-                                          FilledButton.icon(
-                                            onPressed: () =>
-                                                StockListPage._addItem(context),
-                                            icon: const Icon(Icons.add_rounded),
-                                            label: const Text('Agregar ítem'),
+                                    child: Text(
+                                      emptyMessage,
+                                      textAlign: TextAlign.center,
+                                      style: theme.textTheme.bodyLarge
+                                          ?.copyWith(
+                                            color: scheme.onSurfaceVariant,
                                           ),
-                                        ],
-                                      ],
                                     ),
                                   ),
                                 ),
@@ -628,11 +651,63 @@ class _StockListPageState extends State<StockListPage> {
           );
         },
       ),
-      floatingActionButton: SanctuaryCreateFab(
-        heroTag: 'stock_add_fab',
-        label: 'Agregar ítem',
-        isActive: widget.isActive,
-        onPressed: () => StockListPage._addItem(context),
+    );
+  }
+}
+
+class _StockCreateFromSearchCard extends StatelessWidget {
+  const _StockCreateFromSearchCard({
+    required this.name,
+    required this.level,
+    required this.onLevelChanged,
+    required this.onCreate,
+  });
+
+  final String name;
+  final StockLevel level;
+  final ValueChanged<StockLevel> onLevelChanged;
+  final Future<void> Function() onCreate;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return CozyCard(
+      key: const Key('stock-create-from-search'),
+      color: scheme.surfaceContainerLow,
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Agregar “$name”',
+            style: theme.textTheme.titleSmall,
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'No está en la despensa. Elegí el estado y agregalo.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Text('Estado', style: theme.textTheme.labelLarge),
+          const SizedBox(height: 8),
+          SegmentedButton<StockLevel>(
+            segments: StockLevel.values
+                .map((e) => ButtonSegment(value: e, label: Text(e.label)))
+                .toList(),
+            selected: {level},
+            onSelectionChanged: (s) => onLevelChanged(s.first),
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            key: const Key('stock-create-from-search-button'),
+            onPressed: onCreate,
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Agregar'),
+          ),
+        ],
       ),
     );
   }
