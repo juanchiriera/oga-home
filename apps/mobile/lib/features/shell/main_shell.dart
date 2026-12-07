@@ -20,8 +20,7 @@ const double kMainShellExpandedBreakpoint = 840;
 bool shouldShowShellAssistantFab({
   required bool iaEnabled,
   required int tabIndex,
-}) =>
-    iaEnabled && tabIndex == 0;
+}) => iaEnabled && tabIndex == 0;
 
 /// Whether layout width uses a navigation rail (never with a nav bar).
 @visibleForTesting
@@ -138,16 +137,11 @@ class _MainShellState extends State<MainShell> {
 
   void _openAssistantPanel(BuildContext context) {
     final h = MediaQuery.sizeOf(context).height;
-    final scheme = Theme.of(context).colorScheme;
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: scheme.surfaceContainer,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
-      ),
       builder: (sheetContext) {
         return SizedBox(
           height: h * 0.92,
@@ -177,16 +171,15 @@ class _MainShellState extends State<MainShell> {
     }
     position.animateTo(
       0,
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeOutCubic,
+      duration: M3Motion.defaultSpatialDuration,
+      curve: M3Motion.defaultSpatial,
     );
   }
 
   Widget _captureTabScroll(int tabIndex, Widget child) {
     return NotificationListener<ScrollNotification>(
       onNotification: (notification) {
-        if (notification.depth == 0 &&
-            notification.metrics is ScrollPosition) {
+        if (notification.depth == 0 && notification.metrics is ScrollPosition) {
           _tabScrollPositions[tabIndex] =
               notification.metrics as ScrollPosition;
         }
@@ -270,7 +263,6 @@ class _MainShellState extends State<MainShell> {
       tabIndex: selectedIndex,
     );
     final scheme = Theme.of(context).colorScheme;
-    final emphasized = context.emphasizedTextTheme;
     final pages = <Widget>[
       _captureTabScroll(0, HomeDashboardPage(flavor: flavor)),
       _captureTabScroll(1, StockListPage(isActive: selectedIndex == 1)),
@@ -309,26 +301,6 @@ class _MainShellState extends State<MainShell> {
                         selectedIndex: selectedIndex,
                         onDestinationSelected: _selectTab,
                         labelType: NavigationRailLabelType.all,
-                        minWidth: 96,
-                        backgroundColor: scheme.surfaceContainer,
-                        indicatorColor: scheme.secondaryContainer,
-                        selectedIconTheme: IconThemeData(
-                          color: scheme.onSecondaryContainer,
-                        ),
-                        unselectedIconTheme: IconThemeData(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                        selectedLabelTextStyle: emphasized.labelLarge?.copyWith(
-                          color: scheme.secondary,
-                          fontWeight: FontWeight.w700,
-                        ),
-                        unselectedLabelTextStyle: Theme.of(context)
-                            .textTheme
-                            .labelLarge
-                            ?.copyWith(
-                              color: scheme.onSurfaceVariant,
-                              fontWeight: FontWeight.w500,
-                            ),
                         destinations: _railDestinations(l10n),
                       ),
                       const VerticalDivider(width: 1, thickness: 1),

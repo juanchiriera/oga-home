@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:oga/design_system/shape.dart';
 import 'package:flutter/material.dart';
 
 /// Compact formatting shortcuts for shared-note Markdown ([SharedNoteEditorPage]).
@@ -25,11 +26,11 @@ class NoteMarkdownEditorToolbar extends StatelessWidget {
 
     return Material(
       color: scheme.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(18),
+      borderRadius: M3Shape.all(M3Shape.largeIncreased),
       clipBehavior: Clip.antiAlias,
       child: SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
         child: Row(
           children: [
             _ToolbarIcon(
@@ -180,11 +181,11 @@ class _ToolbarIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     return IconButton(
       tooltip: tooltip,
-      visualDensity: VisualDensity.compact,
+      // Small icon button: 40dp container, 24dp icon.
       constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-      padding: EdgeInsets.zero,
+      padding: const EdgeInsets.all(8),
       onPressed: onPressed,
-      icon: Icon(icon, size: 22),
+      icon: Icon(icon, size: 24),
     );
   }
 }

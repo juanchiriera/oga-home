@@ -72,11 +72,11 @@ Future<void> fillScheduledExpenseAmountDialog({
   final amountController = TextEditingController();
   final title = scheduledPlanTitle(template);
 
-  final ok = await showDialog<bool>(
-    context: context,
+  final ok = await pushSanctuaryForm<bool>(
+    context,
     builder: (ctx) => StatefulBuilder(
       builder: (ctx, setLocal) {
-        return AlertDialog(
+        return SanctuaryFormPage(
           title: Text('Monto · $title'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -391,9 +391,9 @@ class ExpensesPageState extends State<ExpensesPage> {
       if (!context.mounted) {
         return;
       }
-      final add = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final add = await pushSanctuaryForm<bool>(
+        context,
+        builder: (ctx) => SanctuaryFormPage(
           title: const Text('Métodos de pago'),
           content: const Text(
             'Para un plan en cuotas necesitás al menos un método de pago.',
@@ -465,11 +465,11 @@ class ExpensesPageState extends State<ExpensesPage> {
       return '$n × ${formatMoney(per, selectedCurrency, Localizations.localeOf(context))} desde $label';
     }
 
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          return AlertDialog(
+          return SanctuaryFormPage(
             title: const Text('Plan en cuotas'),
             content: SingleChildScrollView(
               child: Column(
@@ -921,9 +921,9 @@ class ExpensesPageState extends State<ExpensesPage> {
       if (!context.mounted) {
         return;
       }
-      final add = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final add = await pushSanctuaryForm<bool>(
+        context,
+        builder: (ctx) => SanctuaryFormPage(
           title: const Text('Métodos de pago'),
           content: const Text(
             'Para registrar un gasto necesitás al menos un método (por ejemplo, Efectivo o tu tarjeta).',
@@ -1010,11 +1010,11 @@ class ExpensesPageState extends State<ExpensesPage> {
     }
     var isSuggestingCategory = false;
 
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          return AlertDialog(
+          return SanctuaryFormPage(
             title: Text(expenseId == null ? 'Nuevo gasto' : 'Editar gasto'),
             content: SingleChildScrollView(
               child: Column(
@@ -1022,12 +1022,9 @@ class ExpensesPageState extends State<ExpensesPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   ExpenseAmountCurrencyRow(
-                    // AlertDialog measures content with IntrinsicWidth; do not use
-                    // LayoutBuilder inside the row. Approximate dialog content width.
-                    availableWidth: (MediaQuery.sizeOf(ctx).width - 80).clamp(
-                      0.0,
-                      560.0,
-                    ),
+                    availableWidth:
+                        MediaQuery.sizeOf(ctx).width -
+                        (MediaQuery.sizeOf(ctx).width < 600 ? 32 : 48),
                     amountController: amountController,
                     amountFocusNode: amountFocusNode,
                     amountTextInputAction: TextInputAction.next,
@@ -1141,9 +1138,9 @@ class ExpensesPageState extends State<ExpensesPage> {
                                 }
                                 if (suggestedName != null &&
                                     suggestedName.trim().isNotEmpty) {
-                                  final useOther = await showDialog<bool>(
-                                    context: ctx,
-                                    builder: (dCtx) => AlertDialog(
+                                  final useOther = await pushSanctuaryForm<bool>(
+                                    ctx,
+                                    builder: (dCtx) => SanctuaryFormPage(
                                       title: const Text(
                                         'Categoría fuera del catálogo',
                                       ),
@@ -1366,11 +1363,11 @@ class ExpensesPageState extends State<ExpensesPage> {
     String familyId,
     String expenseId,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
+    final confirmed = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return AlertDialog(
+        return SanctuaryFormPage(
           title: const Text('Eliminar gasto'),
           content: const Text('Esta accion no se puede deshacer.'),
           actions: [
@@ -1475,11 +1472,11 @@ class ExpensesPageState extends State<ExpensesPage> {
     var selectedType =
         (initialData?['type'] as String?) ?? PaymentMethodTypes.cash;
 
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          return AlertDialog(
+          return SanctuaryFormPage(
             title: Text(
               methodId == null ? 'Nuevo método de pago' : 'Editar método',
             ),
@@ -1592,11 +1589,11 @@ class ExpensesPageState extends State<ExpensesPage> {
     String familyId,
     String methodId,
   ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
+    final confirmed = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return AlertDialog(
+        return SanctuaryFormPage(
           title: const Text('Eliminar método'),
           content: const Text(
             'Los gastos que lo usaban seguirán mostrando el método por ID.',
@@ -1689,11 +1686,11 @@ class ExpensesPageState extends State<ExpensesPage> {
     required String familyId,
     required DocumentReference<Map<String, dynamic>> templateRef,
   }) async {
-    final go = await showDialog<bool>(
-      context: context,
+    final go = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return AlertDialog(
+        return SanctuaryFormPage(
           title: const Text('Cancelar plan'),
           content: const Text(
             'Se detienen las cuotas futuras. Los gastos de este mes '
@@ -1803,9 +1800,9 @@ class ExpensesPageState extends State<ExpensesPage> {
       if (!context.mounted) {
         return;
       }
-      final add = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
+      final add = await pushSanctuaryForm<bool>(
+        context,
+        builder: (ctx) => SanctuaryFormPage(
           title: const Text('Métodos de pago'),
           content: const Text(
             'Para un gasto programado necesitás al menos un método de pago.',
@@ -1863,11 +1860,11 @@ class ExpensesPageState extends State<ExpensesPage> {
       preferredId: lastUsedPaymentMethodId,
     )!;
 
-    final ok = await showDialog<bool>(
-      context: context,
+    final ok = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          return AlertDialog(
+          return SanctuaryFormPage(
             title: const Text('Gasto programado'),
             content: SingleChildScrollView(
               child: Column(
@@ -2161,11 +2158,11 @@ class ExpensesPageState extends State<ExpensesPage> {
     required BuildContext context,
     required DocumentReference<Map<String, dynamic>> templateRef,
   }) async {
-    final go = await showDialog<bool>(
-      context: context,
+    final go = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) {
         final scheme = Theme.of(ctx).colorScheme;
-        return AlertDialog(
+        return SanctuaryFormPage(
           title: const Text('Detener programado'),
           content: const Text(
             'No se generarán más cargos. Los gastos ya cargados se mantienen.',
@@ -3152,9 +3149,7 @@ class ExpenseAmountCurrencyRow extends StatelessWidget {
     required this.onCurrencyChanged,
   });
 
-  /// When set (e.g. inside [AlertDialog]), used for responsive flex ratios.
-  /// Avoids [LayoutBuilder], which cannot answer intrinsic sizing that dialogs
-  /// use to size their content.
+  /// Content width of the form page, used for the amount/currency flex ratio.
   final double? availableWidth;
 
   final TextEditingController amountController;

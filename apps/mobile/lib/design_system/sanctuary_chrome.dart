@@ -1,5 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:oga/design_system/motion.dart';
+import 'package:oga/design_system/shape.dart';
 import 'package:oga/design_system/theme.dart';
 import 'package:flutter/material.dart';
 
@@ -102,13 +105,18 @@ PreferredSizeWidget sanctuaryAppBar(
           textAlign: TextAlign.center,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: theme.textTheme.labelMedium?.copyWith(
-            color: scheme.primary,
-            fontStyle: isBrandDefault ? FontStyle.italic : FontStyle.normal,
-            fontWeight: isBrandDefault ? FontWeight.w500 : FontWeight.w600,
-            letterSpacing: isBrandDefault ? 0.3 : 0.1,
-            height: 1.1,
-          ),
+          // Page titles use emphasized label; brand tagline stays italic baseline.
+          style:
+              (isBrandDefault
+                      ? theme.textTheme.labelMedium
+                      : context.emphasizedTextTheme.labelMedium)
+                  ?.copyWith(
+                    color: scheme.primary,
+                    fontStyle: isBrandDefault
+                        ? FontStyle.italic
+                        : FontStyle.normal,
+                    height: 1.1,
+                  ),
         ),
       ],
     ),
@@ -142,13 +150,14 @@ class SanctuaryFabLayout extends InheritedWidget {
       clearShellAssistantFab != oldWidget.clearShellAssistantFab;
 }
 
-/// Duration for create-FAB entrance (aligned with Scaffold FAB scaling).
+/// Duration for create-FAB entrance (Expressive fast spatial web fallback).
 @visibleForTesting
-const Duration kSanctuaryFabEntranceDuration = Duration(milliseconds: 180);
+const Duration kSanctuaryFabEntranceDuration = M3Motion.fastSpatialDuration;
 
 /// Shared create FAB for shell tabs (stock / expenses / recipes / notes).
 ///
-/// Extended M3 FAB: `primaryContainer`, CornerLarge (16), emphasized label.
+/// Extended M3 FAB: `primaryContainer` / `onPrimaryContainer`, CornerLarge
+/// (16), emphasized title medium.
 /// Uses the same scale + fade entrance as the shell assistant FAB when the
 /// hosting tab becomes active. Bottom inset grows only while the shell
 /// assistant FAB is visible so accounts without that entitlement keep the
@@ -195,9 +204,12 @@ class _SanctuaryCreateFabState extends State<SanctuaryCreateFab>
       duration: kSanctuaryFabEntranceDuration,
       value: widget.isActive ? 1 : 0,
     );
-    // Match Scaffold's scaling FAB animator: ease-out scale, ease-in fade.
-    _scale = CurvedAnimation(parent: _controller, curve: Curves.easeOut);
-    _opacity = CurvedAnimation(parent: _controller, curve: Curves.easeIn);
+    // Spatial spring for scale; effects spring for opacity (no overshoot).
+    _scale = CurvedAnimation(parent: _controller, curve: M3Motion.fastSpatial);
+    _opacity = CurvedAnimation(
+      parent: _controller,
+      curve: const Interval(0, 150 / 350, curve: M3Motion.fastEffects),
+    );
   }
 
   @override
@@ -222,10 +234,8 @@ class _SanctuaryCreateFabState extends State<SanctuaryCreateFab>
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    // Contraste sobre primaryContainer: cream/surface en light, on-container en dark.
-    final onFab = scheme.brightness == Brightness.light
-        ? scheme.surface
-        : scheme.onPrimaryContainer;
+    // Extended FAB default pair: primary container / on primary container.
+    final onFab = scheme.onPrimaryContainer;
     final clearAssistant =
         widget.clearShellAssistantFab ??
         SanctuaryFabLayout.clearShellAssistantFabOf(context);
@@ -249,7 +259,8 @@ class _SanctuaryCreateFabState extends State<SanctuaryCreateFab>
             icon: Icon(widget.icon, color: onFab),
             label: Text(
               widget.label,
-              style: context.emphasizedTextTheme.labelLarge?.copyWith(
+              // Small extended FAB label is emphasized title medium.
+              style: context.emphasizedTextTheme.titleMedium?.copyWith(
                 color: onFab,
               ),
             ),
@@ -301,21 +312,22 @@ class SanctuaryBottomNav extends StatelessWidget {
                     minHeight: kMinInteractiveDimension,
                   ),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: M3Shape.all(M3Shape.large),
                     onTap: () => onSelect(i),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         AnimatedContainer(
-                          duration: const Duration(milliseconds: 200),
-                          curve: Curves.easeOutCubic,
+                          duration: M3Motion.fastEffectsDuration,
+                          curve: M3Motion.fastEffects,
                           width: 56,
                           height: 32,
-                          decoration: BoxDecoration(
+                          decoration: ShapeDecoration(
                             color: selected
                                 ? scheme.secondaryContainer
                                 : Colors.transparent,
-                            borderRadius: BorderRadius.circular(16),
+                            // Active indicator is CornerFull (pill), 56×32.
+                            shape: const StadiumBorder(),
                           ),
                           child: Icon(
                             selected ? d.selectedIcon : d.icon,
@@ -330,15 +342,15 @@ class SanctuaryBottomNav extends StatelessWidget {
                           d.label,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                fontWeight: selected
-                                    ? FontWeight.w700
-                                    : FontWeight.w500,
-                                color: selected
-                                    ? scheme.secondary
-                                    : scheme.onSurfaceVariant,
-                              ),
+                          style:
+                              (selected
+                                      ? context.emphasizedTextTheme.labelMedium
+                                      : Theme.of(context).textTheme.labelMedium)
+                                  ?.copyWith(
+                                    color: selected
+                                        ? scheme.secondary
+                                        : scheme.onSurfaceVariant,
+                                  ),
                         ),
                       ],
                     ),
@@ -351,6 +363,112 @@ class SanctuaryBottomNav extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Full-screen form or confirmation. Replaces an [AlertDialog] when the
+/// content needs the whole page to stay readable.
+class SanctuaryFormPage extends StatelessWidget {
+  const SanctuaryFormPage({
+    super.key,
+    this.title,
+    required this.content,
+    this.actions = const <Widget>[],
+    this.canPop = true,
+    this.centerContent = false,
+  });
+
+  final Widget? title;
+  final Widget content;
+  final List<Widget> actions;
+  final bool canPop;
+
+  /// Centers short status content (for example an import in progress).
+  final bool centerContent;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final width = MediaQuery.sizeOf(context).width;
+    final horizontal = width < 600 ? 16.0 : 24.0;
+    final padding = EdgeInsets.fromLTRB(horizontal, 16, horizontal, 24);
+    final Widget body = centerContent
+        ? Center(
+            child: Padding(padding: padding, child: content),
+          )
+        : content is ScrollView
+        ? Padding(padding: padding, child: content)
+        : ListView(padding: padding, children: [content]);
+
+    return PopScope(
+      canPop: canPop,
+      child: Scaffold(
+        appBar: AppBar(
+          // Small app bar (64dp). The brand bar is 92dp and hides the title
+          // under the logo, which fights reading a form.
+          toolbarHeight: 64,
+          automaticallyImplyLeading: canPop,
+          title: title,
+        ),
+        body: SafeArea(top: false, child: body),
+        bottomNavigationBar: actions.isEmpty
+            ? null
+            : Material(
+                color: scheme.surfaceContainer,
+                elevation: 3,
+                child: SafeArea(
+                  top: false,
+                  child: Padding(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontal,
+                      12,
+                      horizontal,
+                      12,
+                    ),
+                    child: OverflowBar(
+                      alignment: MainAxisAlignment.end,
+                      spacing: 8,
+                      overflowAlignment: OverflowBarAlignment.end,
+                      children: actions,
+                    ),
+                  ),
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+/// Pushes [builder] on the root navigator, the same stack the old dialogs used.
+/// Import progress is closed with that navigator, so forms have to live there too.
+///
+/// The returned future completes after the route has left the tree, so callers
+/// can dispose focus nodes without touching a page that is still exiting.
+Future<T?> pushSanctuaryForm<T>(
+  BuildContext context, {
+  required WidgetBuilder builder,
+}) async {
+  final navigator = Navigator.of(context, rootNavigator: true);
+  final route = MaterialPageRoute<T>(builder: builder);
+  final result = await navigator.push<T>(route);
+  final animation = route.animation;
+  if (animation != null && animation.status != AnimationStatus.dismissed) {
+    final done = Completer<void>();
+    void onStatus(AnimationStatus status) {
+      if (status == AnimationStatus.dismissed && !done.isCompleted) {
+        animation.removeStatusListener(onStatus);
+        done.complete();
+      }
+    }
+
+    animation.addStatusListener(onStatus);
+    if (animation.status == AnimationStatus.dismissed && !done.isCompleted) {
+      animation.removeStatusListener(onStatus);
+      done.complete();
+    }
+    await done.future;
+  }
+  await WidgetsBinding.instance.endOfFrame;
+  return result;
 }
 
 class SanctuaryBottomDestination {

@@ -29,6 +29,7 @@ void main() {
   ) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: craftrLightTheme(),
         home: Scaffold(
           bottomNavigationBar: SanctuaryBottomNav(
             currentIndex: 0,
@@ -57,6 +58,7 @@ void main() {
   testWidgets('exposes button semantics and selected state', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: craftrLightTheme(),
         home: Scaffold(
           bottomNavigationBar: SanctuaryBottomNav(
             currentIndex: 1,
@@ -311,6 +313,7 @@ void main() {
   testWidgets('sanctuaryAppBar shows brand logo and page title', (tester) async {
     await tester.pumpWidget(
       MaterialApp(
+        theme: craftrLightTheme(),
         home: Builder(
           builder: (context) {
             return Scaffold(

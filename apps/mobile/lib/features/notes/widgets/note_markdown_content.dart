@@ -73,7 +73,7 @@ class NoteMarkdownContent extends StatelessWidget {
       p: body,
       h1: theme.textTheme.titleLarge?.copyWith(
         color: body?.color,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w500,
       ),
       h2: theme.textTheme.titleMedium?.copyWith(
         color: body?.color,
@@ -84,7 +84,7 @@ class NoteMarkdownContent extends StatelessWidget {
         fontWeight: FontWeight.w700,
       ),
       listBullet: body,
-      strong: body?.copyWith(fontWeight: FontWeight.w700),
+      strong: body?.copyWith(fontWeight: FontWeight.w500),
       em: body?.copyWith(fontStyle: FontStyle.italic),
       code: theme.textTheme.bodySmall?.copyWith(
         color: body?.color,
@@ -92,7 +92,7 @@ class NoteMarkdownContent extends StatelessWidget {
       ),
       codeblockDecoration: BoxDecoration(
         color: theme.colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
       codeblockPadding: const EdgeInsets.all(12),
       blockSpacing: 10,

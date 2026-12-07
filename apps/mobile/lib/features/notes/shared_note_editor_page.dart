@@ -130,32 +130,13 @@ class _SharedNoteEditorPageState extends State<SharedNoteEditorPage> {
     final screenPadding = kSanctuaryScreenPadding(context);
 
     return Scaffold(
-      appBar: sanctuaryAppBar(
-        context,
-        title: _appBarTitle,
-        actions: [
-          IconButton(
-            tooltip: 'Guardar',
-            onPressed: _saving ? null : _save,
-            icon: _saving
-                ? SizedBox(
-                    width: 22,
-                    height: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: scheme.primary,
-                    ),
-                  )
-                : const Icon(Icons.save_outlined),
-          ),
-        ],
-      ),
+      appBar: sanctuaryAppBar(context, title: _appBarTitle),
       body: ListView(
         padding: EdgeInsets.fromLTRB(
           screenPadding.left,
           16,
           screenPadding.right,
-          24 + MediaQuery.paddingOf(context).bottom,
+          24,
         ),
         children: [
           TextField(
@@ -196,6 +177,45 @@ class _SharedNoteEditorPageState extends State<SharedNoteEditorPage> {
             style: theme.textTheme.bodyLarge?.copyWith(height: 1.45),
           ),
         ],
+      ),
+      bottomNavigationBar: Material(
+        color: scheme.surfaceContainer,
+        elevation: 3,
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              screenPadding.left,
+              12,
+              screenPadding.right,
+              12,
+            ),
+            child: OverflowBar(
+              alignment: MainAxisAlignment.end,
+              spacing: 8,
+              overflowAlignment: OverflowBarAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.of(context).pop(),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed: _saving ? null : _save,
+                  child: _saving
+                      ? SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: scheme.onPrimary,
+                          ),
+                        )
+                      : const Text('Guardar'),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
     );
   }

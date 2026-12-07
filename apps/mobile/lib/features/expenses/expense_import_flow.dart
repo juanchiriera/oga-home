@@ -5,6 +5,7 @@ import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_lifecycle.dart';
 import 'package:oga/features/expenses/expense_money.dart';
 import 'package:oga/services/functions_region.dart';
@@ -147,13 +148,12 @@ Future<void> _openConfirmationEditor(
       .doc(familyId)
       .collection('paymentMethods')
       .get();
-  final orderedPaymentMethodDocs = sortPaymentMethods<
-    QueryDocumentSnapshot<Map<String, dynamic>>
-  >(
-    paymentMethodsSnap.docs,
-    typeOf: (d) => d.data()['type'] as String? ?? PaymentMethodTypes.other,
-    nameOf: (d) => d.data()['name'] as String? ?? '',
-  );
+  final orderedPaymentMethodDocs =
+      sortPaymentMethods<QueryDocumentSnapshot<Map<String, dynamic>>>(
+        paymentMethodsSnap.docs,
+        typeOf: (d) => d.data()['type'] as String? ?? PaymentMethodTypes.other,
+        nameOf: (d) => d.data()['name'] as String? ?? '',
+      );
   final paymentMethods = orderedPaymentMethodDocs
       .map((d) => {'id': d.id, 'name': (d.data()['name'] as String? ?? '—')})
       .toList();
@@ -183,36 +183,34 @@ Future<void> _openConfirmationEditor(
     };
   }).toList();
 
-  final confirmed = await showDialog<bool>(
-    context: context,
-    barrierDismissible: false,
+  final confirmed = await pushSanctuaryForm<bool>(
+    context,
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setLocal) {
-          return AlertDialog(
+          return SanctuaryFormPage(
             title: const Text('Confirmar importación'),
-            content: SizedBox(
-              width: 720,
-              child: SingleChildScrollView(
-                child: Column(
-                  children: [
-                    Text(
-                      'Revisá y editá las líneas antes de guardarlas en gastos.',
-                      style: Theme.of(ctx).textTheme.bodySmall,
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Revisá y editá las líneas antes de guardarlas en gastos.',
+                    style: Theme.of(ctx).textTheme.bodyMedium,
+                  ),
+                  const SizedBox(height: 12),
+                  for (var i = 0; i < editableLines.length; i++)
+                    _ImportLineCard(
+                      index: i,
+                      line: editableLines[i],
+                      paymentMethods: paymentMethods,
+                      onChanged: () => setLocal(() {}),
+                      onRemove: editableLines.length <= 1
+                          ? null
+                          : () => setLocal(() => editableLines.removeAt(i)),
                     ),
-                    const SizedBox(height: 12),
-                    for (var i = 0; i < editableLines.length; i++)
-                      _ImportLineCard(
-                        index: i,
-                        line: editableLines[i],
-                        paymentMethods: paymentMethods,
-                        onChanged: () => setLocal(() {}),
-                        onRemove: editableLines.length <= 1
-                            ? null
-                            : () => setLocal(() => editableLines.removeAt(i)),
-                      ),
-                  ],
-                ),
+                ],
               ),
             ),
             actions: [
@@ -275,23 +273,23 @@ Future<void> _openConfirmationEditor(
 }
 
 void _showProgress(BuildContext context, String message) {
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => PopScope(
+  pushSanctuaryForm<void>(
+    context,
+    builder: (_) => SanctuaryFormPage(
       canPop: false,
-      child: AlertDialog(
-        content: Row(
-          children: [
-            const SizedBox(
-              width: 18,
-              height: 18,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-            const SizedBox(width: 12),
-            Expanded(child: Text(message)),
-          ],
-        ),
+      centerContent: true,
+      title: const Text('Importando'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const SizedBox(
+            width: 24,
+            height: 24,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
+          const SizedBox(height: 16),
+          Text(message, textAlign: TextAlign.center),
+        ],
       ),
     ),
   );
@@ -370,7 +368,7 @@ class _ImportLineCard extends StatelessWidget {
               onChanged: (value) {
                 line['amount'] =
                     parseMoneyInput(value, Localizations.localeOf(context)) ??
-                        0;
+                    0;
                 onChanged();
               },
             ),

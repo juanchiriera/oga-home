@@ -1,6 +1,50 @@
+import 'package:oga/design_system/motion.dart';
+import 'package:oga/design_system/shape.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+
+/// Small common buttons: CornerFull at rest, CornerSmall (8) while pressed.
+///
+/// From M3 `buttons.md` pressed-shape table (XS/S → 8dp) and BaselineButton
+/// `ContainerShapeRound` / `PressedContainerShape`. Shape morph is spatial;
+/// Flutter has no spring physics (`platforms.md`), so the duration is the
+/// expressive fast-spatial web fallback.
+ButtonStyle _m3SmallButtonStyle({
+  required TextStyle? textStyle,
+  Color? foregroundColor,
+  WidgetStateProperty<BorderSide?>? side,
+  WidgetStateProperty<double?>? elevation,
+  EdgeInsetsGeometry padding = const EdgeInsets.symmetric(horizontal: 16),
+}) {
+  return ButtonStyle(
+    animationDuration: M3Motion.fastSpatialDuration,
+    textStyle: WidgetStatePropertyAll(textStyle),
+    foregroundColor: foregroundColor == null
+        ? null
+        : WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.disabled)) {
+              // DisabledLabelTextOpacity 0.38. Color is resolved by the caller
+              // via [foregroundColor]; disabled falls back inside the theme.
+              return foregroundColor.withValues(alpha: 0.38);
+            }
+            return foregroundColor;
+          }),
+    elevation: elevation,
+    side: side,
+    iconSize: const WidgetStatePropertyAll(20),
+    minimumSize: const WidgetStatePropertyAll(Size(48, 40)),
+    padding: WidgetStatePropertyAll(padding),
+    shape: WidgetStateProperty.resolveWith((states) {
+      if (states.contains(WidgetState.pressed)) {
+        return RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(M3Shape.small),
+        );
+      }
+      return const StadiumBorder();
+    }),
+  );
+}
 
 /// Emphasized type scale (M3 Expressive). Same sizes as [ThemeData.textTheme];
 /// heavier weights / adjusted tracking for selection, actions, and headlines.
@@ -16,7 +60,10 @@ class EmphasizedTextTheme extends ThemeExtension<EmphasizedTextTheme> {
   }
 
   @override
-  EmphasizedTextTheme lerp(ThemeExtension<EmphasizedTextTheme>? other, double t) {
+  EmphasizedTextTheme lerp(
+    ThemeExtension<EmphasizedTextTheme>? other,
+    double t,
+  ) {
     if (other is! EmphasizedTextTheme) return this;
     return EmphasizedTextTheme(
       textTheme: TextTheme.lerp(textTheme, other.textTheme, t),
@@ -25,9 +72,14 @@ class EmphasizedTextTheme extends ThemeExtension<EmphasizedTextTheme> {
 }
 
 /// Convenience accessor for [EmphasizedTextTheme].
+///
+/// Falls back to the baseline [ThemeData.textTheme] when the extension is
+/// missing (e.g. tests that mount widgets without [craftrLightTheme]).
 extension EmphasizedTextThemeContext on BuildContext {
-  TextTheme get emphasizedTextTheme =>
-      Theme.of(this).extension<EmphasizedTextTheme>()!.textTheme;
+  TextTheme get emphasizedTextTheme {
+    final theme = Theme.of(this);
+    return theme.extension<EmphasizedTextTheme>()?.textTheme ?? theme.textTheme;
+  }
 }
 
 /// Brand Sanctuary accents with a paler cream surface family.
@@ -369,9 +421,22 @@ ThemeData _buildTheme(ColorScheme scheme) {
           statusBarBrightness: Brightness.dark,
         );
 
-  const filledFieldRadius = BorderRadius.only(
-    topLeft: Radius.circular(4),
-    topRight: Radius.circular(4),
+  // Filled text field: CornerExtraSmallTop + active indicator (1dp / 2dp focus).
+  final filledEnabled = UnderlineInputBorder(
+    borderRadius: M3Shape.filledTextField,
+    borderSide: BorderSide(color: scheme.onSurfaceVariant, width: 1),
+  );
+  final filledFocused = UnderlineInputBorder(
+    borderRadius: M3Shape.filledTextField,
+    borderSide: BorderSide(color: scheme.primary, width: 2),
+  );
+  final filledError = UnderlineInputBorder(
+    borderRadius: M3Shape.filledTextField,
+    borderSide: BorderSide(color: scheme.error, width: 1),
+  );
+  final filledFocusedError = UnderlineInputBorder(
+    borderRadius: M3Shape.filledTextField,
+    borderSide: BorderSide(color: scheme.error, width: 2),
   );
 
   return ThemeData(
@@ -383,85 +448,174 @@ ThemeData _buildTheme(ColorScheme scheme) {
     extensions: <ThemeExtension<dynamic>>[
       EmphasizedTextTheme(textTheme: emphasized),
     ],
+    dividerTheme: DividerThemeData(
+      color: scheme.outlineVariant,
+      thickness: 1,
+      space: 1,
+    ),
     dialogTheme: DialogThemeData(
-      backgroundColor: scheme.surfaceContainer,
-      elevation: 6, // level 3
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
+      // Basic dialog: surfaceContainerHigh, elevation level 3, CornerExtraLarge.
+      // Heading is headline small; supporting text is body medium on surface variant.
+      backgroundColor: scheme.surfaceContainerHigh,
+      elevation: 6,
+      titleTextStyle: textTheme.headlineSmall?.copyWith(
+        color: scheme.onSurface,
+      ),
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
+      shape: RoundedRectangleBorder(
+        borderRadius: M3Shape.all(M3Shape.extraLarge),
+      ),
     ),
     bottomSheetTheme: BottomSheetThemeData(
-      backgroundColor: scheme.surfaceContainer,
-      modalBackgroundColor: scheme.surfaceContainer,
-      dragHandleColor: scheme.outline.withValues(alpha: 0.45),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      // From M3 containment.md: container → surfaceContainerLow,
+      // drag handle → onSurfaceVariant. Elevation level 1, top corners 28dp,
+      // drag handle 32×4, max width 640 (SheetBottom + bottom-sheet page).
+      backgroundColor: scheme.surfaceContainerLow,
+      modalBackgroundColor: scheme.surfaceContainerLow,
+      elevation: 1,
+      modalElevation: 1,
+      dragHandleColor: scheme.onSurfaceVariant,
+      dragHandleSize: const Size(32, 4),
+      constraints: const BoxConstraints(maxWidth: 640),
+      shape: RoundedRectangleBorder(
+        borderRadius: M3Shape.top(M3Shape.extraLarge),
+      ),
+    ),
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      elevation: 6, // level 3
+      backgroundColor: scheme.inverseSurface,
+      contentTextStyle: textTheme.bodyMedium?.copyWith(
+        color: scheme.onInverseSurface,
+      ),
+      actionTextColor: scheme.inversePrimary,
+      shape: RoundedRectangleBorder(
+        borderRadius: M3Shape.all(M3Shape.extraSmall),
+      ),
+    ),
+    menuTheme: MenuThemeData(
+      style: MenuStyle(
+        backgroundColor: WidgetStatePropertyAll(scheme.surfaceContainer),
+        elevation: const WidgetStatePropertyAll(3), // level 2
+        shape: WidgetStatePropertyAll(
+          RoundedRectangleBorder(borderRadius: M3Shape.all(M3Shape.extraSmall)),
+        ),
       ),
     ),
     textTheme: textTheme,
     appBarTheme: AppBarTheme(
-      // Opaque nav region — no glass/blur. Slight lift when content scrolls under.
+      // Navigation region stays surfaceContainer (color.md). bars.md: no drop
+      // shadow on scroll — separation is the container fill, not elevation.
+      // Small app bar headline is title large (baseline).
       backgroundColor: scheme.surfaceContainer,
       foregroundColor: scheme.onSurface,
       systemOverlayStyle: statusBarStyle,
       elevation: 0,
-      scrolledUnderElevation: 3, // level 2
+      scrolledUnderElevation: 0,
       surfaceTintColor: Colors.transparent,
-      shadowColor: scheme.shadow.withValues(alpha: 0.18),
+      shadowColor: Colors.transparent,
       centerTitle: true,
+      // My design decision (not in M3): 92dp for brand logo + page subtitle.
       toolbarHeight: 92,
-      titleTextStyle: emphasized.titleLarge?.copyWith(
-        color: scheme.onSurface,
+      titleTextStyle: textTheme.titleLarge?.copyWith(color: scheme.onSurface),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      // Emphasized label large for primary actions. Foreground stays unset so
+      // filled keeps onPrimary and tonal keeps onSecondaryContainer.
+      // Horizontal 16dp: expressive small-button padding (24dp is retired).
+      style: _m3SmallButtonStyle(textStyle: emphasized.labelLarge),
+    ),
+    elevatedButtonTheme: ElevatedButtonThemeData(
+      style: _m3SmallButtonStyle(
+        textStyle: textTheme.labelLarge,
+        // Level 1 at rest/pressed/focused, level 2 on hover, level 0 disabled.
+        elevation: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) return 0;
+          if (states.contains(WidgetState.hovered)) return 3;
+          return 1;
+        }),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      // buttons.md: outline variant stroke, on surface variant label.
+      style: _m3SmallButtonStyle(
+        textStyle: textTheme.labelLarge,
+        foregroundColor: scheme.onSurfaceVariant,
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(color: scheme.onSurface.withValues(alpha: 0.12));
+          }
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: scheme.primary);
+          }
+          return BorderSide(color: scheme.outlineVariant);
+        }),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      // Text buttons keep 12dp horizontal padding (M3 text-button inset).
+      style: _m3SmallButtonStyle(
+        textStyle: textTheme.labelLarge,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      // Small icon button (default): CornerFull, pressed CornerSmall,
+      // selected round CornerMedium. Icon size stays the 24dp default.
+      style: ButtonStyle(
+        animationDuration: M3Motion.fastSpatialDuration,
+        shape: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(M3Shape.small),
+            );
+          }
+          if (states.contains(WidgetState.selected)) {
+            return RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(M3Shape.medium),
+            );
+          }
+          return const StadiumBorder();
+        }),
       ),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
       fillColor: scheme.surfaceContainerHighest,
-      border: const OutlineInputBorder(
-        borderRadius: filledFieldRadius,
-        borderSide: BorderSide.none,
-      ),
-      enabledBorder: const OutlineInputBorder(
-        borderRadius: filledFieldRadius,
-        borderSide: BorderSide.none,
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: filledFieldRadius,
-        borderSide: BorderSide(color: scheme.primary, width: 1.2),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      border: filledEnabled,
+      enabledBorder: filledEnabled,
+      focusedBorder: filledFocused,
+      errorBorder: filledError,
+      focusedErrorBorder: filledFocusedError,
+      // Filled text field: 16dp horizontal without icons, 8dp vertical.
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
     ),
     cardTheme: CardThemeData(
       elevation: 0,
-      color: scheme.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      // From M3 color.md: card → surfaceContainerLow.
+      color: scheme.surfaceContainerLow,
+      shape: RoundedRectangleBorder(borderRadius: M3Shape.all(M3Shape.medium)),
       clipBehavior: Clip.antiAlias,
     ),
-    chipTheme: ChipThemeData(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      selectedColor: scheme.secondaryContainer,
-      backgroundColor: scheme.surfaceContainer,
-      labelStyle: textTheme.labelLarge?.copyWith(
-        color: scheme.onSurfaceVariant,
-      ),
-      secondaryLabelStyle: emphasized.labelLarge?.copyWith(
-        color: scheme.onSecondaryContainer,
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-    ),
+    // Chips use Flutter's M3 per-variant defaults (8dp corners, 18dp icons,
+    // outlineVariant stroke, secondaryContainer when selected). A single
+    // ChipTheme label/padding would override those selected-state colors.
     navigationBarTheme: NavigationBarThemeData(
+      // Flexible navigation bar container height (64). Tall variant is 80.
       height: 64,
       elevation: 3, // level 2
       backgroundColor: scheme.surfaceContainer,
       indicatorColor: scheme.secondaryContainer,
-      indicatorShape: const StadiumBorder(),
+      indicatorShape: const StadiumBorder(), // CornerFull
       surfaceTintColor: Colors.transparent,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         if (selected) {
-          return emphasized.labelLarge?.copyWith(color: scheme.secondary);
+          return emphasized.labelMedium?.copyWith(color: scheme.secondary);
         }
-        return textTheme.labelLarge?.copyWith(
-          color: scheme.onSurfaceVariant,
-        );
+        return textTheme.labelMedium?.copyWith(color: scheme.onSurfaceVariant);
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
@@ -473,14 +627,50 @@ ThemeData _buildTheme(ColorScheme scheme) {
         );
       }),
     ),
+    navigationRailTheme: NavigationRailThemeData(
+      backgroundColor: scheme.surfaceContainer,
+      elevation: 0,
+      // Collapsed width 96dp (NavigationRailCollapsed.ContainerWidth).
+      minWidth: 96,
+      // Expanded minimum 220dp (NavigationRailExpanded.ContainerWidthMinimum).
+      minExtendedWidth: 220,
+      indicatorColor: scheme.secondaryContainer,
+      indicatorShape: const StadiumBorder(),
+      selectedIconTheme: IconThemeData(
+        size: 24,
+        color: scheme.onSecondaryContainer,
+      ),
+      unselectedIconTheme: IconThemeData(
+        size: 24,
+        color: scheme.onSurfaceVariant,
+      ),
+      // Destination label is label medium; selected is emphasized (bold)
+      // and secondary (expressive active-label update).
+      selectedLabelTextStyle: emphasized.labelMedium?.copyWith(
+        color: scheme.secondary,
+      ),
+      unselectedLabelTextStyle: textTheme.labelMedium?.copyWith(
+        color: scheme.onSurfaceVariant,
+      ),
+    ),
     floatingActionButtonTheme: FloatingActionButtonThemeData(
+      // Default color style: primary container / on primary container.
+      // onPrimaryContainer on this brand container is above 4.5:1.
       backgroundColor: scheme.primaryContainer,
-      // Light: cream surface on dark container for readable labels/icons.
-      foregroundColor: scheme.brightness == Brightness.light
-          ? scheme.surface
-          : scheme.onPrimaryContainer,
+      foregroundColor: scheme.onPrimaryContainer,
       elevation: 6, // level 3
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      focusElevation: 6,
+      highlightElevation: 6,
+      hoverElevation: 8, // level 4
+      iconSize: 24,
+      shape: RoundedRectangleBorder(borderRadius: M3Shape.all(M3Shape.large)),
+      // Small extended FAB (56dp, the recommended size): title medium,
+      // 16dp leading/trailing, 8dp icon-label gap.
+      extendedIconLabelSpacing: 8,
+      extendedPadding: const EdgeInsetsDirectional.only(start: 16, end: 16),
+      extendedTextStyle: emphasized.titleMedium?.copyWith(
+        color: scheme.onPrimaryContainer,
+      ),
     ),
   );
 }

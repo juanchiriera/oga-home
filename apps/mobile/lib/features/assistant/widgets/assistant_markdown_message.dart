@@ -73,7 +73,7 @@ class AssistantMarkdownMessage extends StatelessWidget {
       p: textTheme.bodyMedium?.copyWith(color: textColor),
       h1: textTheme.titleLarge?.copyWith(
         color: textColor,
-        fontWeight: FontWeight.w800,
+        fontWeight: FontWeight.w500,
       ),
       h2: textTheme.titleMedium?.copyWith(
         color: textColor,
@@ -86,7 +86,7 @@ class AssistantMarkdownMessage extends StatelessWidget {
       listBullet: textTheme.bodyMedium?.copyWith(color: textColor),
       strong: textTheme.bodyMedium?.copyWith(
         color: textColor,
-        fontWeight: FontWeight.w700,
+        fontWeight: FontWeight.w500,
       ),
       em: textTheme.bodyMedium?.copyWith(
         color: textColor,
@@ -98,7 +98,7 @@ class AssistantMarkdownMessage extends StatelessWidget {
       ),
       codeblockDecoration: BoxDecoration(
         color: Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(8),
       ),
       codeblockPadding: const EdgeInsets.all(12),
       blockSpacing: 10,

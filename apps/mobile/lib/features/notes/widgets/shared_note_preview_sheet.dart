@@ -1,3 +1,4 @@
+import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/notes/widgets/note_markdown_content.dart';
 import 'package:flutter/material.dart';
 
@@ -18,8 +19,8 @@ Future<void> showSharedNotePreviewSheet(
     useSafeArea: true,
     showDragHandle: true,
     barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-    shape: const RoundedRectangleBorder(
-      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    shape: RoundedRectangleBorder(
+      borderRadius: M3Shape.top(M3Shape.extraLarge),
     ),
     builder: (ctx) {
       final maxH = MediaQuery.sizeOf(ctx).height * 0.88;
@@ -37,10 +38,7 @@ Future<void> showSharedNotePreviewSheet(
                     Expanded(
                       child: Text(
                         title,
-                        style: textTheme.titleLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.3,
-                        ),
+                        style: ctx.emphasizedTextTheme.titleLarge,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                       ),

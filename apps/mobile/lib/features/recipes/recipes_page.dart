@@ -41,20 +41,17 @@ class _RecipesPageState extends State<RecipesPage> {
         final familyId = userSnap.data!.data()?['activeFamilyId'] as String?;
         if (familyId == null || familyId.isEmpty) {
           return Scaffold(
-            appBar: sanctuaryAppBar(
-              context,
-              title: 'Recetas',
-            ),
+            appBar: sanctuaryAppBar(context, title: 'Recetas'),
             body: Center(
-                child: Padding(
-                  padding: kSanctuaryScreenPadding(context),
-                  child: Text(
-                    'Creá o elegí un hogar para ver recetas.',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyLarge,
-                  ),
+              child: Padding(
+                padding: kSanctuaryScreenPadding(context),
+                child: Text(
+                  'Creá o elegí un hogar para ver recetas.',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodyLarge,
                 ),
               ),
+            ),
           );
         }
         final query = FirebaseFirestore.instance
@@ -69,10 +66,7 @@ class _RecipesPageState extends State<RecipesPage> {
           builder: (context, snap) {
             if (!snap.hasData) {
               return Scaffold(
-                appBar: sanctuaryAppBar(
-                  context,
-                  title: 'Recetas',
-                ),
+                appBar: sanctuaryAppBar(context, title: 'Recetas'),
                 body: const Center(child: CircularProgressIndicator()),
               );
             }
@@ -82,10 +76,7 @@ class _RecipesPageState extends State<RecipesPage> {
             final screenPadding = kSanctuaryScreenPadding(context);
 
             return Scaffold(
-              appBar: sanctuaryAppBar(
-                context,
-                title: 'Recetas',
-              ),
+              appBar: sanctuaryAppBar(context, title: 'Recetas'),
               body: ListView(
                 key: const PageStorageKey<String>('recipes-list'),
                 padding: EdgeInsets.fromLTRB(
@@ -206,136 +197,126 @@ class _RecipesPageState extends State<RecipesPage> {
     var favorita = initial.favorita;
     var editorTab = 0;
 
-    final save = await showDialog<bool>(
-      context: context,
+    final save = await pushSanctuaryForm<bool>(
+      context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setLocal) {
-          final screenSize = MediaQuery.sizeOf(ctx);
-          return AlertDialog(
-            insetPadding: const EdgeInsets.symmetric(
-              horizontal: 12,
-              vertical: 16,
-            ),
+          return SanctuaryFormPage(
             title: Text(recipeId == null ? 'Nueva receta' : 'Editar receta'),
-            content: SizedBox(
-              width: screenSize.width * 0.95,
-              height: screenSize.height * 0.8,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SegmentedButton<int>(
-                      segments: const [
-                        ButtonSegment(value: 0, label: Text('Editar')),
-                        ButtonSegment(value: 1, label: Text('Vista previa')),
-                      ],
-                      selected: {editorTab},
-                      onSelectionChanged: (next) {
-                        setLocal(() => editorTab = next.first);
-                      },
-                    ),
-                    const SizedBox(height: 12),
-                    if (editorTab == 0)
-                      Form(
-                        key: formKey,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            TextFormField(
-                              controller: tituloCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Titulo',
-                              ),
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Obligatorio'
-                                  : null,
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SegmentedButton<int>(
+                    segments: const [
+                      ButtonSegment(value: 0, label: Text('Editar')),
+                      ButtonSegment(value: 1, label: Text('Vista previa')),
+                    ],
+                    selected: {editorTab},
+                    onSelectionChanged: (next) {
+                      setLocal(() => editorTab = next.first);
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  if (editorTab == 0)
+                    Form(
+                      key: formKey,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          TextFormField(
+                            controller: tituloCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Titulo',
                             ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: descripcionCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Descripcion',
-                              ),
-                              minLines: 2,
-                              maxLines: 4,
-                              validator: (v) => (v == null || v.trim().isEmpty)
-                                  ? 'Obligatorio'
-                                  : null,
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Obligatorio'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: descripcionCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Descripcion',
                             ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: ingredientesCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Ingredientes (uno por línea)',
-                              ),
-                              minLines: 3,
-                              maxLines: 6,
+                            minLines: 2,
+                            maxLines: 4,
+                            validator: (v) => (v == null || v.trim().isEmpty)
+                                ? 'Obligatorio'
+                                : null,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: ingredientesCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Ingredientes (uno por línea)',
                             ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: pasosCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'Pasos (uno por línea)',
-                              ),
-                              minLines: 3,
-                              maxLines: 6,
+                            minLines: 3,
+                            maxLines: 6,
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: pasosCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Pasos (uno por línea)',
                             ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: tiempoCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Tiempo (min)',
-                                    ),
+                            minLines: 3,
+                            maxLines: 6,
+                          ),
+                          const SizedBox(height: 12),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: TextFormField(
+                                  controller: tiempoCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Tiempo (min)',
                                   ),
                                 ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: porcionesCtrl,
-                                    keyboardType: TextInputType.number,
-                                    decoration: const InputDecoration(
-                                      labelText: 'Porciones',
-                                    ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: TextFormField(
+                                  controller: porcionesCtrl,
+                                  keyboardType: TextInputType.number,
+                                  decoration: const InputDecoration(
+                                    labelText: 'Porciones',
                                   ),
                                 ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: tagsCtrl,
-                              decoration: const InputDecoration(
-                                labelText:
-                                    'Tags (opcional, separados por coma)',
                               ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          TextFormField(
+                            controller: tagsCtrl,
+                            decoration: const InputDecoration(
+                              labelText: 'Tags (opcional, separados por coma)',
                             ),
-                            const SizedBox(height: 8),
-                            SwitchListTile(
-                              contentPadding: EdgeInsets.zero,
-                              value: favorita,
-                              title: const Text('Marcar como favorita'),
-                              onChanged: (v) => setLocal(() => favorita = v),
-                            ),
-                          ],
-                        ),
-                      )
-                    else
-                      _RecipeEditorPreview(
-                        titulo: tituloCtrl.text,
-                        descripcion: descripcionCtrl.text,
-                        ingredientesRaw: ingredientesCtrl.text,
-                        pasosRaw: pasosCtrl.text,
-                        tiempoRaw: tiempoCtrl.text,
-                        porcionesRaw: porcionesCtrl.text,
-                        tagsRaw: tagsCtrl.text,
-                        favorita: favorita,
+                          ),
+                          const SizedBox(height: 8),
+                          SwitchListTile(
+                            contentPadding: EdgeInsets.zero,
+                            value: favorita,
+                            title: const Text('Marcar como favorita'),
+                            onChanged: (v) => setLocal(() => favorita = v),
+                          ),
+                        ],
                       ),
-                  ],
-                ),
+                    )
+                  else
+                    _RecipeEditorPreview(
+                      titulo: tituloCtrl.text,
+                      descripcion: descripcionCtrl.text,
+                      ingredientesRaw: ingredientesCtrl.text,
+                      pasosRaw: pasosCtrl.text,
+                      tiempoRaw: tiempoCtrl.text,
+                      porcionesRaw: porcionesCtrl.text,
+                      tagsRaw: tagsCtrl.text,
+                      favorita: favorita,
+                    ),
+                ],
               ),
             ),
             actions: [
@@ -405,9 +386,9 @@ class _RecipesPageState extends State<RecipesPage> {
     String familyId,
   ) async {
     final urlCtrl = TextEditingController();
-    final url = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final url = await pushSanctuaryForm<String>(
+      context,
+      builder: (ctx) => SanctuaryFormPage(
         title: const Text('Importar receta desde URL'),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -516,9 +497,9 @@ class _RecipesPageState extends State<RecipesPage> {
     String recipeId,
     RecipeDraft draft,
   ) async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
+    final confirm = await pushSanctuaryForm<bool>(
+      context,
+      builder: (ctx) => SanctuaryFormPage(
         title: const Text('Eliminar receta'),
         content: Text('¿Querés eliminar "${draft.titulo}"?'),
         actions: [
@@ -578,10 +559,7 @@ class RecipePreviewPage extends StatelessWidget {
         final resolvedFamilyId = familyId ?? activeFamilyId;
         if (resolvedFamilyId == null || resolvedFamilyId.isEmpty) {
           return Scaffold(
-            appBar: sanctuaryAppBar(
-              context,
-              title: 'Vista previa de receta',
-            ),
+            appBar: sanctuaryAppBar(context, title: 'Vista previa de receta'),
             body: Center(
               child: Padding(
                 padding: kSanctuaryScreenPadding(context),
@@ -816,12 +794,7 @@ class _RecipeEditorPreview extends StatelessWidget {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: emphasized.titleLarge,
-                ),
-              ),
+              Expanded(child: Text(title, style: emphasized.titleLarge)),
               if (favorita)
                 Padding(
                   padding: const EdgeInsets.only(left: 8, top: 2),
@@ -834,11 +807,7 @@ class _RecipeEditorPreview extends StatelessWidget {
             ],
           ),
         if (!showTitle && favorita) ...[
-          Icon(
-            Icons.favorite_rounded,
-            color: scheme.error,
-            size: 22,
-          ),
+          Icon(Icons.favorite_rounded, color: scheme.error, size: 22),
           const SizedBox(height: 8),
         ],
         if (desc.isNotEmpty) ...[
@@ -863,10 +832,7 @@ class _RecipeEditorPreview extends StatelessWidget {
         ],
         if (ingredientes.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text(
-            'Ingredientes',
-            style: emphasized.titleMedium,
-          ),
+          Text('Ingredientes', style: emphasized.titleMedium),
           const SizedBox(height: 6),
           ...ingredientes.map(
             (line) => Padding(
@@ -885,10 +851,7 @@ class _RecipeEditorPreview extends StatelessWidget {
         ],
         if (pasos.isNotEmpty) ...[
           const SizedBox(height: 16),
-          Text(
-            'Proceso',
-            style: emphasized.titleMedium,
-          ),
+          Text('Proceso', style: emphasized.titleMedium),
           const SizedBox(height: 6),
           ...pasos.asMap().entries.map((e) {
             final i = e.key + 1;

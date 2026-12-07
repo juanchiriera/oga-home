@@ -1,3 +1,4 @@
+import 'package:oga/design_system/shape.dart';
 import 'package:flutter/material.dart';
 
 /// Default filled card: M3 CornerMedium (12 dp) via [CardTheme].
@@ -9,7 +10,7 @@ class CozyCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.color,
-  }) : _radius = 12;
+  }) : _radius = M3Shape.medium;
 
   /// Emphasized container for empty states and single-topic callouts.
   const CozyCard.hero({
@@ -17,7 +18,7 @@ class CozyCard extends StatelessWidget {
     required this.child,
     this.padding = const EdgeInsets.all(16),
     this.color,
-  }) : _radius = 28;
+  }) : _radius = M3Shape.extraLarge;
 
   final Widget child;
   final EdgeInsetsGeometry padding;
