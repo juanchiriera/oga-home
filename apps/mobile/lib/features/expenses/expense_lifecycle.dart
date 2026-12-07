@@ -4,15 +4,11 @@ abstract final class ExpenseLifecycle {
   static const pendingCardCycle = 'pending_card_cycle';
   static const cancelled = 'cancelled';
 
+  /// Incluye confirmed y pending_card_cycle: el total del mes es el de la
+  /// fecha de compra/cuota (`occurredAt`), sin esperar cierre de tarjeta.
   static bool countsTowardEffectiveMonthly(Map<String, dynamic> data) {
     final s = data['status'] as String?;
-    if (s == cancelled) {
-      return false;
-    }
-    if (s == pendingCardCycle) {
-      return false;
-    }
-    return true;
+    return s != cancelled;
   }
 
   static String statusForPaymentMethodType(String type) {

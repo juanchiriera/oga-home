@@ -21,7 +21,7 @@ void main() {
       );
     });
 
-    test('excluye cancelados y pendientes del mensual efectivo', () {
+    test('excluye solo cancelados del total mensual; tarjeta pendiente suma', () {
       expect(
         ExpenseLifecycle.countsTowardEffectiveMonthly({
           'status': ExpenseLifecycle.cancelled,
@@ -32,7 +32,7 @@ void main() {
         ExpenseLifecycle.countsTowardEffectiveMonthly({
           'status': ExpenseLifecycle.pendingCardCycle,
         }),
-        isFalse,
+        isTrue,
       );
       expect(
         ExpenseLifecycle.countsTowardEffectiveMonthly({

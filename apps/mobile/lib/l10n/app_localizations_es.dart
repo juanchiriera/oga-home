@@ -186,10 +186,31 @@ class AppLocalizationsEs extends AppLocalizations {
   String get homeActiveHousehold => 'Hogar activo';
 
   @override
-  String get homeMonthlyRecognizedExpense => 'Gasto reconocido del mes';
+  String get homeMonthlyRecognizedExpense => 'Gasto del mes';
 
   @override
   String get homeNoMonthlyMovements => 'Sin movimientos del mes';
+
+  @override
+  String homeScheduledAmountDueTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Cargá el monto de $count gastos programados',
+      one: 'Cargá el monto de un gasto programado',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeScheduledAmountDueBody =>
+      'Ya llegó el día del cargo este mes.';
+
+  @override
+  String get homeScheduledAmountDueAction => 'Cargar';
+
+  @override
+  String get homeScheduledAmountDueSeeAll => 'Ver todos en Gastos';
 
   @override
   String get homeScan => 'Escanear';
@@ -520,10 +541,31 @@ class AppLocalizationsEsAr extends AppLocalizationsEs {
   String get homeActiveHousehold => 'Hogar activo';
 
   @override
-  String get homeMonthlyRecognizedExpense => 'Gasto reconocido del mes';
+  String get homeMonthlyRecognizedExpense => 'Gasto del mes';
 
   @override
   String get homeNoMonthlyMovements => 'Sin movimientos del mes';
+
+  @override
+  String homeScheduledAmountDueTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Cargá el monto de $count gastos programados',
+      one: 'Cargá el monto de un gasto programado',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeScheduledAmountDueBody =>
+      'Ya llegó el día del cargo este mes.';
+
+  @override
+  String get homeScheduledAmountDueAction => 'Cargar';
+
+  @override
+  String get homeScheduledAmountDueSeeAll => 'Ver todos en Gastos';
 
   @override
   String get homeScan => 'Escanear';

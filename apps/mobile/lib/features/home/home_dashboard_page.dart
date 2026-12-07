@@ -4,8 +4,12 @@ import 'package:oga/core/monetization.dart';
 import 'package:oga/core/revenuecat_config.dart';
 import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_categories.dart';
+import 'package:oga/features/expenses/expense_installments.dart';
 import 'package:oga/features/expenses/expense_lifecycle.dart';
 import 'package:oga/features/expenses/expense_money.dart';
+import 'package:oga/features/expenses/expense_month_window.dart';
+import 'package:oga/features/expenses/expense_scheduled.dart';
+import 'package:oga/features/expenses/expenses_page.dart';
 import 'package:oga/l10n/l10n.dart';
 import 'package:oga/features/notes/widgets/note_markdown_content.dart';
 import 'package:oga/features/invite/family_invite_flow.dart';
@@ -340,42 +344,36 @@ class _HomeFamilyOverview extends StatelessWidget {
           familySnap.data?.data()?['baseCurrency'] as String?,
           fallback: 'ARS',
         );
+        final monthWindow = expenseMonthWindowForLocal(DateTime.now());
+        final monthStartTs = Timestamp.fromDate(monthWindow.startInclusive);
+        final monthEndTs = Timestamp.fromDate(monthWindow.endExclusive);
         return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
           stream: familyRef
               .collection('expenses')
+              .where('occurredAt', isGreaterThanOrEqualTo: monthStartTs)
+              .where('occurredAt', isLessThan: monthEndTs)
               .orderBy('occurredAt', descending: true)
-              .limit(80)
               .snapshots(),
           builder: (context, expSnap) {
-            final monthStart = DateTime(
-              DateTime.now().year,
-              DateTime.now().month,
-              1,
-            );
             final monthlyTotalByCurrency = <String, double>{};
             final byCategory = <String, Map<String, double>>{};
             if (expSnap.hasData) {
               for (final doc in expSnap.data!.docs) {
                 final d = doc.data();
-                if ((d['status'] as String?) == ExpenseLifecycle.cancelled) {
+                if (!ExpenseLifecycle.countsTowardEffectiveMonthly(d)) {
                   continue;
                 }
                 final amount = expenseAmount(d);
                 final currency = expenseCurrency(d, fallback: baseCurrency);
                 final key = d['categoryKey'] as String? ?? 'other';
-                final occurredAt = (d['occurredAt'] as Timestamp?)?.toDate();
                 final categoryTotals = byCategory.putIfAbsent(
                   key,
                   () => <String, double>{},
                 );
                 categoryTotals[currency] =
                     (categoryTotals[currency] ?? 0) + amount;
-                if (occurredAt != null &&
-                    !occurredAt.isBefore(monthStart) &&
-                    ExpenseLifecycle.countsTowardEffectiveMonthly(d)) {
-                  monthlyTotalByCurrency[currency] =
-                      (monthlyTotalByCurrency[currency] ?? 0) + amount;
-                }
+                monthlyTotalByCurrency[currency] =
+                    (monthlyTotalByCurrency[currency] ?? 0) + amount;
               }
             }
 
@@ -563,6 +561,116 @@ class _HomeFamilyOverview extends StatelessWidget {
                                   ],
                                 ),
                               ),
+                            ),
+                            StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                              stream: familyRef
+                                  .collection('recurringTemplates')
+                                  .where('type', isEqualTo: 'fixed_monthly')
+                                  .where('active', isEqualTo: true)
+                                  .snapshots(),
+                              builder: (context, schSnap) {
+                                final now = DateTime.now();
+                                final periodKey = expensePeriodKey(
+                                  now.year,
+                                  now.month,
+                                );
+                                final covered = <String>{};
+                                if (expSnap.hasData) {
+                                  for (final doc in expSnap.data!.docs) {
+                                    final d = doc.data();
+                                    final tid =
+                                        d['recurringTemplateId'] as String?;
+                                    final pk =
+                                        d['recurringPeriodKey'] as String?;
+                                    if (tid != null &&
+                                        pk == periodKey &&
+                                        (d['status'] as String?) !=
+                                            ExpenseLifecycle.cancelled) {
+                                      covered.add(tid);
+                                    }
+                                  }
+                                }
+                                final due = (schSnap.data?.docs ?? const [])
+                                    .where(
+                                      (d) => shouldRemindScheduledAmount(
+                                        now: now,
+                                        template: d.data(),
+                                        periodKey: periodKey,
+                                        hasExpenseForPeriod: covered.contains(
+                                          d.id,
+                                        ),
+                                      ),
+                                    )
+                                    .toList();
+                                if (due.isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
+                                return Padding(
+                                  padding: const EdgeInsets.only(top: 16),
+                                  child: CozyCard(
+                                    color: scheme.tertiaryContainer,
+                                    padding: const EdgeInsets.fromLTRB(
+                                      18,
+                                      16,
+                                      14,
+                                      12,
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          l10n.homeScheduledAmountDueTitle(
+                                            due.length,
+                                          ),
+                                          style: theme.textTheme.titleSmall
+                                              ?.copyWith(
+                                                fontWeight: FontWeight.w800,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          l10n.homeScheduledAmountDueBody,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                                color:
+                                                    scheme.onTertiaryContainer,
+                                              ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        for (final d in due.take(3))
+                                          ListTile(
+                                            contentPadding: EdgeInsets.zero,
+                                            dense: true,
+                                            title: Text(
+                                              scheduledPlanTitle(d.data()),
+                                            ),
+                                            trailing: FilledButton(
+                                              onPressed: () =>
+                                                  fillScheduledExpenseAmountDialog(
+                                                context: context,
+                                                familyId: familyId,
+                                                templateRef: d.reference,
+                                                template: d.data(),
+                                                periodKey: periodKey,
+                                              ),
+                                              child: Text(
+                                                l10n.homeScheduledAmountDueAction,
+                                              ),
+                                            ),
+                                          ),
+                                        if (due.length > 3)
+                                          TextButton(
+                                            onPressed: onOpenExpenses,
+                                            child: Text(
+                                              l10n.homeScheduledAmountDueSeeAll,
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                             const SizedBox(height: 16),
                             InkWell(

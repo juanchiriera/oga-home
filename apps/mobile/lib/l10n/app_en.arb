@@ -84,8 +84,19 @@
   "invitesNoSession": "No active session",
   "invitesNeedFamily": "Create or join a household first.",
   "homeActiveHousehold": "Active household",
-  "homeMonthlyRecognizedExpense": "Recognized expense this month",
+  "homeMonthlyRecognizedExpense": "Expense this month",
   "homeNoMonthlyMovements": "No movements this month",
+  "homeScheduledAmountDueTitle": "{count, plural, =1{Enter the amount for a scheduled expense} other{Enter the amount for {count} scheduled expenses}}",
+  "@homeScheduledAmountDueTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeScheduledAmountDueBody": "The charge day has already arrived this month.",
+  "homeScheduledAmountDueAction": "Enter",
+  "homeScheduledAmountDueSeeAll": "See all in Expenses",
   "homeScan": "Scan",
   "homeCategoriesWithMovement": "Categories with movement",
   "homeStockAlerts": "Pantry alerts",

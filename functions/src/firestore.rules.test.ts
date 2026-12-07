@@ -173,6 +173,52 @@ describe("firestore.rules · recurringTemplates cuotas", () => {
     );
   });
 
+  it("permite fixed_monthly programado con amountPending y amount 0", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, memberPath("famSched", "uSched")), { role: "member" });
+    });
+
+    const userDb = testEnv.authenticatedContext("uSched").firestore();
+    await assertSucceeds(
+      setDoc(doc(userDb, recurringTemplatePath("famSched", "tpl-sched")), {
+        active: true,
+        amount: 0,
+        amountPending: true,
+        dayOfMonth: 10,
+        categoryKey: "housing",
+        type: "fixed_monthly",
+        generationDay: "month_start",
+        startPeriodKey: "2026-04",
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+        createdBy: "uSched",
+      }),
+    );
+  });
+
+  it("rechaza amountPending sin dayOfMonth", async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, memberPath("famSched2", "uSched2")), { role: "member" });
+    });
+
+    const userDb = testEnv.authenticatedContext("uSched2").firestore();
+    await assertFails(
+      setDoc(doc(userDb, recurringTemplatePath("famSched2", "tpl-bad-pending")), {
+        active: true,
+        amount: 0,
+        amountPending: true,
+        categoryKey: "housing",
+        type: "fixed_monthly",
+        generationDay: "month_start",
+        createdAt: Timestamp.now(),
+        updatedAt: Timestamp.now(),
+        createdBy: "uSched2",
+      }),
+    );
+  });
+
   it("rechaza startPeriodKey con formato inválido", async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       const db = ctx.firestore();

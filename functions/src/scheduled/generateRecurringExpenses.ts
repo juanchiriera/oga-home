@@ -17,6 +17,10 @@ export interface RecurringTemplateData {
   paymentMethodId?: string;
   type: RecurringType;
   generationDay: GenerationDay;
+  /** Día civil 1–28 para gastos programados (fixed_monthly). */
+  dayOfMonth?: number | null;
+  /** Si true, no generar hasta que el usuario cargue el monto. */
+  amountPending?: boolean | null;
   totalInstallments?: number | null;
   currentInstallment?: number | null;
   /** Primer período YYYY-MM en el que puede generarse una cuota (inclusive). */
@@ -40,6 +44,46 @@ export function shouldDeferPeriodForStartKey(
     return false;
   }
   return periodKey < s;
+}
+
+/** Id determinista alineado con la app móvil. */
+export function installmentExpenseDocId(templateId: string, periodKey: string): string {
+  return `installment_${templateId}_${periodKey}`;
+}
+
+/** Id determinista para gasto programado (fixed_monthly con dayOfMonth). */
+export function scheduledExpenseDocId(templateId: string, periodKey: string): string {
+  return `scheduled_${templateId}_${periodKey}`;
+}
+
+export function hasScheduledDayOfMonth(dayOfMonth: number | null | undefined): boolean {
+  return typeof dayOfMonth === "number" && dayOfMonth >= 1 && dayOfMonth <= 28;
+}
+
+/** Día de generación: dayOfMonth (clamp) o generationDay legado. */
+export function isTemplateGenerationDay(
+  y: number,
+  m: number,
+  d: number,
+  generationDay: GenerationDay,
+  dayOfMonth?: number | null,
+): boolean {
+  if (hasScheduledDayOfMonth(dayOfMonth)) {
+    const target = Math.min(dayOfMonth as number, lastDayOfMonth(y, m));
+    return d === target;
+  }
+  return isGenerationCalendarDay(y, m, d, generationDay);
+}
+
+/** True si ya hay al menos `totalInstallments` gastos vinculados al plan. */
+export function installmentPlanIsFullyCovered(
+  expenseCount: number,
+  totalInstallments: number | null | undefined,
+): boolean {
+  if (totalInstallments == null || totalInstallments < 1) {
+    return false;
+  }
+  return expenseCount >= totalInstallments;
 }
 
 function calendarPartsInTz(now: Date, timeZone: string): { y: number; m: number; d: number } {
@@ -111,6 +155,10 @@ async function processTemplate(
   if (!raw?.active || typeof raw.amount !== "number" || raw.amount <= 0) {
     return false;
   }
+  // Gastos con monto pendiente: la app pide el valor; el job no inventa líneas.
+  if (raw.amountPending === true) {
+    return false;
+  }
   if (raw.type !== "fixed_monthly" && raw.type !== "installment") {
     return false;
   }
@@ -128,7 +176,56 @@ async function processTemplate(
     return false;
   }
 
-  if (!isGenerationCalendarDay(y, m, d, raw.generationDay)) {
+  const expensesCol = db.collection("families").doc(familyId).collection("expenses");
+
+  // Planes en cuotas materializados por la app: si ya están todas las líneas, apagar.
+  if (raw.type === "installment") {
+    const linkedSnap = await expensesCol
+      .where("recurringTemplateId", "==", templateId)
+      .get();
+    if (installmentPlanIsFullyCovered(linkedSnap.size, raw.totalInstallments)) {
+      await templateRef.update({
+        active: false,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      logger.info("installment plan already covered; deactivated", {
+        familyId,
+        templateId,
+        expenseCount: linkedSnap.size,
+      });
+      return false;
+    }
+
+    const deterministicId = installmentExpenseDocId(templateId, key);
+    const periodAlreadyCovered = linkedSnap.docs.some((doc) => {
+      if (doc.id === deterministicId) {
+        return true;
+      }
+      return doc.get("recurringPeriodKey") === key;
+    });
+    if (periodAlreadyCovered) {
+      return false;
+    }
+  }
+
+  // Gasto programado con id determinista: no duplicar el período.
+  if (raw.type === "fixed_monthly" && hasScheduledDayOfMonth(raw.dayOfMonth)) {
+    const deterministicId = scheduledExpenseDocId(templateId, key);
+    const existing = await expensesCol.doc(deterministicId).get();
+    if (existing.exists) {
+      return false;
+    }
+    const linkedSnap = await expensesCol
+      .where("recurringTemplateId", "==", templateId)
+      .where("recurringPeriodKey", "==", key)
+      .limit(1)
+      .get();
+    if (!linkedSnap.empty) {
+      return false;
+    }
+  }
+
+  if (!isTemplateGenerationDay(y, m, d, raw.generationDay, raw.dayOfMonth)) {
     return false;
   }
 
@@ -153,7 +250,10 @@ async function processTemplate(
     if (shouldDeferPeriodForStartKey(key, t.startPeriodKey)) {
       return;
     }
-    if (!isGenerationCalendarDay(y, m, d, t.generationDay)) {
+    if (!isTemplateGenerationDay(y, m, d, t.generationDay, t.dayOfMonth)) {
+      return;
+    }
+    if (t.amountPending === true) {
       return;
     }
     if (t.type === "installment") {
@@ -162,12 +262,32 @@ async function processTemplate(
       if (total == null || total < 1 || current > total) {
         return;
       }
+      const deterministicRef = expensesCol.doc(installmentExpenseDocId(templateId, key));
+      const existing = await tx.get(deterministicRef);
+      if (existing.exists) {
+        return;
+      }
+    }
+    if (t.type === "fixed_monthly" && hasScheduledDayOfMonth(t.dayOfMonth)) {
+      const deterministicRef = expensesCol.doc(scheduledExpenseDocId(templateId, key));
+      const existing = await tx.get(deterministicRef);
+      if (existing.exists) {
+        return;
+      }
     }
 
-    const expensesCol = db.collection("families").doc(familyId).collection("expenses");
-    const expenseRef = expensesCol.doc();
+    const expenseRef =
+      t.type === "installment"
+        ? expensesCol.doc(installmentExpenseDocId(templateId, key))
+        : t.type === "fixed_monthly" && hasScheduledDayOfMonth(t.dayOfMonth)
+          ? expensesCol.doc(scheduledExpenseDocId(templateId, key))
+          : expensesCol.doc();
     const ts = Timestamp.now();
-    const occurredAt = occurredAtNoonArt(y, m, d);
+    const occurredDay =
+      t.type === "fixed_monthly" && hasScheduledDayOfMonth(t.dayOfMonth)
+        ? Math.min(t.dayOfMonth as number, lastDayOfMonth(y, m))
+        : d;
+    const occurredAt = occurredAtNoonArt(y, m, occurredDay);
 
     let installmentIndex: number | undefined;
     let installmentTotal: number | undefined;
@@ -220,7 +340,9 @@ async function processTemplate(
     if (t.type === "installment") {
       const next = (t.currentInstallment ?? 1) + 1;
       const total = t.totalInstallments ?? 0;
-      updates.currentInstallment = next;
+      // Las reglas de cliente limitan currentInstallment <= total; el Admin SDK puede
+      // pasar de total al completar. Preferimos dejarlo en total y desactivar.
+      updates.currentInstallment = next > total ? total : next;
       if (next > total) {
         updates.active = false;
       }

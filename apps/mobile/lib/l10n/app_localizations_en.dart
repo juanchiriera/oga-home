@@ -186,10 +186,31 @@ class AppLocalizationsEn extends AppLocalizations {
   String get homeActiveHousehold => 'Active household';
 
   @override
-  String get homeMonthlyRecognizedExpense => 'Recognized expense this month';
+  String get homeMonthlyRecognizedExpense => 'Expense this month';
 
   @override
   String get homeNoMonthlyMovements => 'No movements this month';
+
+  @override
+  String homeScheduledAmountDueTitle(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Enter the amount for $count scheduled expenses',
+      one: 'Enter the amount for a scheduled expense',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get homeScheduledAmountDueBody =>
+      'The charge day has already arrived this month.';
+
+  @override
+  String get homeScheduledAmountDueAction => 'Enter';
+
+  @override
+  String get homeScheduledAmountDueSeeAll => 'See all in Expenses';
 
   @override
   String get homeScan => 'Scan';

@@ -84,8 +84,19 @@
   "invitesNoSession": "Sin sesión",
   "invitesNeedFamily": "Primero creá o unite a un hogar.",
   "homeActiveHousehold": "Hogar activo",
-  "homeMonthlyRecognizedExpense": "Gasto reconocido del mes",
+  "homeMonthlyRecognizedExpense": "Gasto del mes",
   "homeNoMonthlyMovements": "Sin movimientos del mes",
+  "homeScheduledAmountDueTitle": "{count, plural, =1{Cargá el monto de un gasto programado} other{Cargá el monto de {count} gastos programados}}",
+  "@homeScheduledAmountDueTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "homeScheduledAmountDueBody": "Ya llegó el día del cargo este mes.",
+  "homeScheduledAmountDueAction": "Cargar",
+  "homeScheduledAmountDueSeeAll": "Ver todos en Gastos",
   "homeScan": "Escanear",
   "homeCategoriesWithMovement": "Categorías con movimiento",
   "homeStockAlerts": "Alertas de despensa",

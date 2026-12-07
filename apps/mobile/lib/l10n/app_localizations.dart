@@ -420,7 +420,7 @@ abstract class AppLocalizations {
   /// No description provided for @homeMonthlyRecognizedExpense.
   ///
   /// In es, this message translates to:
-  /// **'Gasto reconocido del mes'**
+  /// **'Gasto del mes'**
   String get homeMonthlyRecognizedExpense;
 
   /// No description provided for @homeNoMonthlyMovements.
@@ -428,6 +428,30 @@ abstract class AppLocalizations {
   /// In es, this message translates to:
   /// **'Sin movimientos del mes'**
   String get homeNoMonthlyMovements;
+
+  /// No description provided for @homeScheduledAmountDueTitle.
+  ///
+  /// In es, this message translates to:
+  /// **'{count, plural, =1{Cargá el monto de un gasto programado} other{Cargá el monto de {count} gastos programados}}'**
+  String homeScheduledAmountDueTitle(int count);
+
+  /// No description provided for @homeScheduledAmountDueBody.
+  ///
+  /// In es, this message translates to:
+  /// **'Ya llegó el día del cargo este mes.'**
+  String get homeScheduledAmountDueBody;
+
+  /// No description provided for @homeScheduledAmountDueAction.
+  ///
+  /// In es, this message translates to:
+  /// **'Cargar'**
+  String get homeScheduledAmountDueAction;
+
+  /// No description provided for @homeScheduledAmountDueSeeAll.
+  ///
+  /// In es, this message translates to:
+  /// **'Ver todos en Gastos'**
+  String get homeScheduledAmountDueSeeAll;
 
   /// No description provided for @homeScan.
   ///

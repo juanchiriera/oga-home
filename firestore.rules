@@ -202,7 +202,12 @@ service cloud.firestore {
           ])
           && request.resource.data.active is bool
           && request.resource.data.amount is number
-          && request.resource.data.amount > 0
+          && (
+            (request.resource.data.get('amountPending', false) == true
+              && request.resource.data.type == 'fixed_monthly'
+              && request.resource.data.amount >= 0)
+            || request.resource.data.amount > 0
+          )
           && request.resource.data.categoryKey is string
           && request.resource.data.type in ['fixed_monthly', 'installment']
           && request.resource.data.generationDay in ['month_start', 'month_end']
@@ -216,6 +221,16 @@ service cloud.firestore {
             || request.resource.data.currency in ['ARS', 'USD', 'EUR'])
           && (!('merchant' in request.resource.data) || request.resource.data.merchant is string)
           && (!('note' in request.resource.data) || request.resource.data.note is string)
+          && (!('amountPending' in request.resource.data)
+            || request.resource.data.amountPending is bool)
+          && (!('dayOfMonth' in request.resource.data)
+            || (request.resource.data.dayOfMonth is int
+              && request.resource.data.dayOfMonth >= 1
+              && request.resource.data.dayOfMonth <= 28))
+          && (request.resource.data.get('amountPending', false) != true
+            || (request.resource.data.dayOfMonth is int
+              && request.resource.data.dayOfMonth >= 1
+              && request.resource.data.dayOfMonth <= 28))
           && (request.resource.data.type != 'installment'
             || (request.resource.data.keys().hasAll(['totalInstallments', 'currentInstallment'])
               && request.resource.data.totalInstallments is int
@@ -235,7 +250,12 @@ service cloud.firestore {
           && request.resource.data.createdBy == resource.data.createdBy
           && request.resource.data.active is bool
           && request.resource.data.amount is number
-          && request.resource.data.amount > 0
+          && (
+            (request.resource.data.get('amountPending', false) == true
+              && request.resource.data.type == 'fixed_monthly'
+              && request.resource.data.amount >= 0)
+            || request.resource.data.amount > 0
+          )
           && request.resource.data.categoryKey is string
           && request.resource.data.type in ['fixed_monthly', 'installment']
           && request.resource.data.generationDay in ['month_start', 'month_end']
@@ -247,6 +267,16 @@ service cloud.firestore {
             || request.resource.data.currency in ['ARS', 'USD', 'EUR'])
           && (!('merchant' in request.resource.data) || request.resource.data.merchant is string)
           && (!('note' in request.resource.data) || request.resource.data.note is string)
+          && (!('amountPending' in request.resource.data)
+            || request.resource.data.amountPending is bool)
+          && (!('dayOfMonth' in request.resource.data)
+            || (request.resource.data.dayOfMonth is int
+              && request.resource.data.dayOfMonth >= 1
+              && request.resource.data.dayOfMonth <= 28))
+          && (request.resource.data.get('amountPending', false) != true
+            || (request.resource.data.dayOfMonth is int
+              && request.resource.data.dayOfMonth >= 1
+              && request.resource.data.dayOfMonth <= 28))
           && (request.resource.data.type != 'installment'
             || (request.resource.data.keys().hasAll(['totalInstallments', 'currentInstallment'])
               && request.resource.data.totalInstallments is int

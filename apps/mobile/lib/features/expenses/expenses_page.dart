@@ -5,12 +5,16 @@ import 'package:cloud_functions/cloud_functions.dart';
 import 'package:oga/design_system/design_system.dart';
 import 'package:oga/features/expenses/expense_categories.dart';
 import 'package:oga/features/expenses/expense_import_flow.dart';
+import 'package:oga/features/expenses/expense_installments.dart';
 import 'package:oga/features/expenses/expense_lifecycle.dart';
-import 'package:oga/features/expenses/expense_list_models.dart';
-import 'package:oga/features/expenses/expense_month_list_tile.dart';
 import 'package:oga/features/expenses/expense_month_window.dart';
 import 'package:oga/features/expenses/expense_money.dart';
-import 'package:oga/features/expenses/expenses_full_month_list_page.dart';
+import 'package:oga/features/expenses/expense_movements_page.dart';
+import 'package:oga/features/expenses/expense_scheduled.dart';
+import 'package:oga/features/expenses/installment_plans_page.dart';
+import 'package:oga/features/expenses/payment_method_detail_page.dart';
+import 'package:oga/features/expenses/payment_methods_page.dart';
+import 'package:oga/features/expenses/scheduled_plans_page.dart';
 import 'package:oga/features/profile/account_preferences.dart';
 import 'package:oga/services/functions_region.dart';
 import 'package:firebase_auth/firebase_auth.dart';
@@ -22,6 +26,192 @@ import 'package:flutter/material.dart';
 /// update the tree in the same frame (e.g. gasto puntual → Guardar).
 Future<void> _deferUntilAfterRouteTransitionFrames() async {
   await WidgetsBinding.instance.endOfFrame;
+}
+
+/// Diálogo para cargar el monto de un gasto programado con `amountPending`.
+Future<void> fillScheduledExpenseAmountDialog({
+  required BuildContext context,
+  required String familyId,
+  required DocumentReference<Map<String, dynamic>> templateRef,
+  required Map<String, dynamic> template,
+  required String periodKey,
+}) async {
+  final uid = FirebaseAuth.instance.currentUser?.uid;
+  if (uid == null) {
+    return;
+  }
+
+  final familyDoc = await FirebaseFirestore.instance
+      .collection('families')
+      .doc(familyId)
+      .get();
+  final baseCurrency = normalizeCurrency(
+    familyDoc.data()?['baseCurrency'] as String?,
+    fallback: 'ARS',
+  );
+  final userDoc = await FirebaseFirestore.instance
+      .collection('users')
+      .doc(uid)
+      .get();
+  if (!context.mounted) {
+    return;
+  }
+  final availableCurrencies = accountExpenseCurrenciesFromUserData(
+    userDoc.data(),
+    Localizations.localeOf(context),
+    includeCurrency: template['currency'] as String?,
+  );
+  var selectedCurrency = normalizeCurrency(
+    template['currency'] as String?,
+    fallback: availableCurrencies.first,
+  );
+  if (!availableCurrencies.contains(selectedCurrency)) {
+    selectedCurrency = availableCurrencies.first;
+  }
+
+  final amountController = TextEditingController();
+  final title = scheduledPlanTitle(template);
+
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setLocal) {
+        return AlertDialog(
+          title: Text('Monto · $title'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Cargá el monto de ${ExpensesPageState.monthLabel(expensePeriodStart(periodKey))}.',
+                style: Theme.of(ctx).textTheme.bodyMedium,
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amountController,
+                autofocus: true,
+                keyboardType: const TextInputType.numberWithOptions(
+                  decimal: true,
+                ),
+                decoration: InputDecoration(
+                  labelText: 'Monto *',
+                  helperText: 'Moneda del hogar: $baseCurrency',
+                ),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                key: ValueKey<String>('fill-sch-$selectedCurrency'),
+                initialValue: selectedCurrency,
+                decoration: const InputDecoration(labelText: 'Moneda *'),
+                items: availableCurrencies
+                    .map(
+                      (c) => DropdownMenuItem<String>(
+                        value: c,
+                        child: Text(c),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) {
+                    setLocal(() => selectedCurrency = v);
+                  }
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Guardar'),
+            ),
+          ],
+        );
+      },
+    ),
+  );
+  if (ok != true || !context.mounted) {
+    return;
+  }
+
+  final rawAmount = parseMoneyInput(
+    amountController.text,
+    Localizations.localeOf(context),
+  );
+  if (rawAmount == null || rawAmount <= 0) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Ingresá un monto válido mayor a 0.')),
+    );
+    return;
+  }
+
+  final dayRaw = template['dayOfMonth'];
+  final dayOfMonth = dayRaw is int
+      ? dayRaw
+      : (dayRaw is num ? dayRaw.toInt() : 1);
+  final parsed = parsePeriodKey(periodKey);
+  if (parsed == null) {
+    return;
+  }
+  final occurredAt = scheduledOccurredAt(
+    parsed.year,
+    parsed.month,
+    dayOfMonth,
+  );
+
+  final paymentMethodId = template['paymentMethodId'] as String? ?? '';
+  String mType = PaymentMethodTypes.other;
+  if (paymentMethodId.isNotEmpty) {
+    final pm = await FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId)
+        .collection('paymentMethods')
+        .doc(paymentMethodId)
+        .get();
+    mType = pm.data()?['type'] as String? ?? PaymentMethodTypes.other;
+  }
+  final status = ExpenseLifecycle.statusForPaymentMethodType(mType);
+
+  final expenseRef = FirebaseFirestore.instance
+      .collection('families')
+      .doc(familyId)
+      .collection('expenses')
+      .doc(scheduledExpenseId(templateRef.id, periodKey));
+
+  final payload = <String, dynamic>{
+    'amount': rawAmount,
+    'currency': selectedCurrency,
+    'categoryKey': template['categoryKey'] as String? ?? 'other',
+    'occurredAt': Timestamp.fromDate(occurredAt),
+    'createdAt': FieldValue.serverTimestamp(),
+    'updatedAt': FieldValue.serverTimestamp(),
+    'createdBy': uid,
+    'status': status,
+    'recurringTemplateId': templateRef.id,
+    'recurringPeriodKey': periodKey,
+  };
+  if (paymentMethodId.isNotEmpty) {
+    payload['paymentMethodId'] = paymentMethodId;
+  }
+  final merchant = template['merchant'] as String?;
+  if (merchant != null && merchant.trim().isNotEmpty) {
+    payload['merchant'] = merchant.trim();
+  }
+  final note = template['note'] as String?;
+  if (note != null && note.trim().isNotEmpty) {
+    payload['note'] = note.trim();
+  }
+
+  await expenseRef.set(payload);
+
+  if (!context.mounted) {
+    return;
+  }
+  ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text('Monto cargado para $title.')),
+  );
 }
 
 List<String> accountExpenseCurrenciesFromUserData(
@@ -47,18 +237,10 @@ class ExpensesPage extends StatefulWidget {
   final bool isActive;
 
   @override
-  State<ExpensesPage> createState() => _ExpensesPageState();
+  State<ExpensesPage> createState() => ExpensesPageState();
 }
 
-class _ExpensesPageState extends State<ExpensesPage> {
-  int _expensesReloadToken = 0;
-  final GlobalKey<_ExpensesContentState> _expensesContentKey =
-      GlobalKey<_ExpensesContentState>();
-
-  void _requestExpensesReload() {
-    setState(() => _expensesReloadToken++);
-  }
-
+class ExpensesPageState extends State<ExpensesPage> {
   @override
   Widget build(BuildContext context) {
     final uid = FirebaseAuth.instance.currentUser?.uid;
@@ -105,10 +287,8 @@ class _ExpensesPageState extends State<ExpensesPage> {
               );
             }
             return _ExpensesContent(
-              key: _expensesContentKey,
               familyId: familyId,
               isActive: widget.isActive,
-              expensesReloadToken: _expensesReloadToken,
             );
           },
         ),
@@ -140,6 +320,14 @@ class _ExpensesPageState extends State<ExpensesPage> {
               onTap: () => Navigator.pop(ctx, 'single'),
             ),
             ListTile(
+              leading: const Icon(Icons.event_repeat_outlined),
+              title: const Text('Gasto programado'),
+              subtitle: const Text(
+                'Débito fijo mensual; podés cargar el monto cuando se sepa',
+              ),
+              onTap: () => Navigator.pop(ctx, 'scheduled'),
+            ),
+            ListTile(
               leading: const Icon(Icons.calendar_view_month_outlined),
               title: const Text('Plan en cuotas'),
               subtitle: const Text(
@@ -159,20 +347,23 @@ class _ExpensesPageState extends State<ExpensesPage> {
       if (!context.mounted) {
         return;
       }
-      await _createInstallmentPlan(context: context);
+      await createInstallmentPlan(context: context);
+    } else if (choice == 'scheduled') {
+      await _deferUntilAfterRouteTransitionFrames();
+      if (!context.mounted) {
+        return;
+      }
+      await createScheduledExpense(context: context);
     } else if (choice == 'single') {
       await _deferUntilAfterRouteTransitionFrames();
       if (!context.mounted) {
         return;
       }
-      final created = await _upsertExpense(context: context);
-      if (created != null && context.mounted) {
-        _expensesContentKey.currentState?.applyUpsertEntry(created);
-      }
+      await upsertExpense(context: context);
     }
   }
 
-  Future<void> _createInstallmentPlan({required BuildContext context}) async {
+  Future<void> createInstallmentPlan({required BuildContext context}) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
       return;
@@ -233,7 +424,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
       if (!context.mounted) {
         return;
       }
-      await _upsertPaymentMethod(
+      await upsertPaymentMethod(
         context: context,
         familyId: familyId,
         methodId: null,
@@ -254,7 +445,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
     final noteController = TextEditingController();
     var useTotalAmount = false;
     var selectedCategory = kExpenseCategories.first.key;
-    var generationDay = 'month_start';
     var firstMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
     final availableCurrencies = accountExpenseCurrenciesFromUserData(
       userData,
@@ -269,6 +459,20 @@ class _ExpensesPageState extends State<ExpensesPage> {
 
     double round2(double x) => (x * 100).round() / 100;
 
+    String previewLine() {
+      final n = int.tryParse(installmentsController.text.trim());
+      final raw = parseMoneyInput(
+        amountController.text,
+        Localizations.localeOf(context),
+      );
+      if (n == null || n < 2 || raw == null || raw <= 0) {
+        return 'Indicá cuotas y monto para ver la vista previa.';
+      }
+      final per = useTotalAmount ? round2(raw / n) : round2(raw);
+      final label = monthLabel(firstMonth);
+      return '$n × ${formatMoney(per, selectedCurrency, Localizations.localeOf(context))} desde $label';
+    }
+
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -280,19 +484,12 @@ class _ExpensesPageState extends State<ExpensesPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(
-                    'El sistema cargará un gasto por mes en la fecha de cargo '
-                    '(inicio o fin de mes). Los totales del mes usan esa fecha.',
-                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
                   TextField(
                     controller: installmentsController,
                     keyboardType: const TextInputType.numberWithOptions(
                       signed: false,
                     ),
+                    onChanged: (_) => setLocal(() {}),
                     decoration: const InputDecoration(
                       labelText: 'Cantidad de cuotas *',
                       hintText: 'Ej. 12',
@@ -321,6 +518,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
+                    onChanged: (_) => setLocal(() {}),
                     decoration: InputDecoration(
                       labelText: useTotalAmount
                           ? 'Monto total *'
@@ -416,34 +614,11 @@ class _ExpensesPageState extends State<ExpensesPage> {
                       }
                     },
                   ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<String>(
-                    key: ValueKey<String>('inst-gen-$generationDay'),
-                    initialValue: generationDay,
-                    decoration: const InputDecoration(
-                      labelText: 'Día de cargo cada mes *',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: 'month_start',
-                        child: Text('Primer día hábil del mes (día 1)'),
-                      ),
-                      DropdownMenuItem(
-                        value: 'month_end',
-                        child: Text('Último día del mes'),
-                      ),
-                    ],
-                    onChanged: (v) {
-                      if (v != null) {
-                        setLocal(() => generationDay = v);
-                      }
-                    },
-                  ),
                   const SizedBox(height: 8),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('Primer mes con cuota *'),
-                    subtitle: Text(_formatDate(firstMonth)),
+                    subtitle: Text(monthLabel(firstMonth)),
                     trailing: const Icon(Icons.calendar_today_outlined),
                     onTap: () async {
                       final picked = await showDatePicker(
@@ -455,7 +630,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
                           1,
                         ),
                         lastDate: DateTime(2100),
-                        helpText: 'Mes del primer cargo programado',
+                        helpText: 'Mes del primer cargo',
                       );
                       if (picked != null) {
                         setLocal(
@@ -467,6 +642,14 @@ class _ExpensesPageState extends State<ExpensesPage> {
                         );
                       }
                     },
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    previewLine(),
+                    style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(ctx).colorScheme.primary,
+                    ),
                   ),
                 ],
               ),
@@ -522,9 +705,13 @@ class _ExpensesPageState extends State<ExpensesPage> {
       return;
     }
 
-    final startPeriodKey =
-        '${firstMonth.year.toString().padLeft(4, '0')}-'
-        '${firstMonth.month.toString().padLeft(2, '0')}';
+    final startPeriodKey = expensePeriodKey(firstMonth.year, firstMonth.month);
+    final methodDoc = methodDocs.firstWhere(
+      (d) => d.id == selectedPaymentMethodId,
+    );
+    final mType =
+        methodDoc.data()['type'] as String? ?? PaymentMethodTypes.other;
+    final lifeStatus = ExpenseLifecycle.statusForPaymentMethodType(mType);
 
     final now = FieldValue.serverTimestamp();
     final payload = <String, dynamic>{
@@ -533,7 +720,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
       'currency': selectedCurrency,
       'categoryKey': selectedCategory,
       'type': 'installment',
-      'generationDay': generationDay,
+      'generationDay': 'month_start',
       'totalInstallments': n,
       'currentInstallment': 1,
       'startPeriodKey': startPeriodKey,
@@ -551,26 +738,154 @@ class _ExpensesPageState extends State<ExpensesPage> {
       payload['note'] = nt;
     }
 
-    await FirebaseFirestore.instance
+    final familyRef = FirebaseFirestore.instance
         .collection('families')
-        .doc(familyId)
-        .collection('recurringTemplates')
-        .add(payload);
+        .doc(familyId);
+    final templateRef = familyRef.collection('recurringTemplates').doc();
+    await templateRef.set(payload);
+    await _materializeInstallmentExpenses(
+      familyId: familyId,
+      templateId: templateRef.id,
+      amount: perCuota,
+      currency: selectedCurrency,
+      categoryKey: selectedCategory,
+      paymentMethodId: selectedPaymentMethodId,
+      status: lifeStatus,
+      merchant: mer.isEmpty ? null : mer,
+      note: nt.isEmpty ? null : nt,
+      startPeriodKey: startPeriodKey,
+      totalInstallments: n,
+      createdBy: uid,
+    );
     await _rememberLastUsedPaymentMethod(uid, selectedPaymentMethodId);
 
     if (!context.mounted) {
       return;
     }
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
+      SnackBar(
         content: Text(
-          'Plan creado. Los gastos se generan automáticamente en cada mes.',
+          'Plan creado: $n cuotas cargadas desde ${monthLabel(firstMonth)}.',
         ),
       ),
     );
   }
 
-  Future<ExpenseListEntry?> _upsertExpense({
+  Future<void> _materializeInstallmentExpenses({
+    required String familyId,
+    required String templateId,
+    required double amount,
+    required String currency,
+    required String categoryKey,
+    required String paymentMethodId,
+    required String status,
+    required String? merchant,
+    required String? note,
+    required String startPeriodKey,
+    required int totalInstallments,
+    required String createdBy,
+  }) async {
+    final start = parsePeriodKey(startPeriodKey);
+    if (start == null) {
+      return;
+    }
+    final periods = installmentPeriodKeys(
+      startYear: start.year,
+      startMonth: start.month,
+      count: totalInstallments,
+    );
+    final expensesCol = FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId)
+        .collection('expenses');
+    final existingSnap = await expensesCol
+        .where('recurringTemplateId', isEqualTo: templateId)
+        .get();
+    final coveredPeriods = <String>{};
+    for (final doc in existingSnap.docs) {
+      final key = doc.data()['recurringPeriodKey'] as String?;
+      if (key != null && key.isNotEmpty) {
+        coveredPeriods.add(key);
+      }
+      // También cubrir ids deterministas aunque falte el campo.
+      for (final period in periods) {
+        if (doc.id == installmentExpenseId(templateId, period)) {
+          coveredPeriods.add(period);
+        }
+      }
+    }
+
+    final missing = <int>[];
+    for (var i = 0; i < periods.length; i++) {
+      if (!coveredPeriods.contains(periods[i])) {
+        missing.add(i);
+      }
+    }
+    if (missing.isEmpty) {
+      return;
+    }
+
+    const chunk = 400;
+    for (var offset = 0; offset < missing.length; offset += chunk) {
+      final batch = FirebaseFirestore.instance.batch();
+      final end = (offset + chunk).clamp(0, missing.length);
+      for (var j = offset; j < end; j++) {
+        final i = missing[j];
+        final periodKey = periods[i];
+        final index = i + 1;
+        final ref = expensesCol.doc(installmentExpenseId(templateId, periodKey));
+        final payload = <String, dynamic>{
+          'amount': amount,
+          'currency': currency,
+          'categoryKey': categoryKey,
+          'occurredAt': Timestamp.fromDate(expensePeriodStart(periodKey)),
+          'createdAt': FieldValue.serverTimestamp(),
+          'updatedAt': FieldValue.serverTimestamp(),
+          'createdBy': createdBy,
+          'paymentMethodId': paymentMethodId,
+          'status': status,
+          'recurringTemplateId': templateId,
+          'recurringPeriodKey': periodKey,
+          'installmentIndex': index,
+          'installmentTotal': totalInstallments,
+          'note': _installmentNote(note, index, totalInstallments),
+        };
+        if (merchant != null && merchant.isNotEmpty) {
+          payload['merchant'] = merchant;
+        }
+        batch.set(ref, payload);
+      }
+      await batch.commit();
+    }
+  }
+
+  String _installmentNote(String? base, int index, int total) {
+    final suffix = 'Cuota $index/$total';
+    if (base != null && base.trim().isNotEmpty) {
+      return '${base.trim()} · $suffix';
+    }
+    return suffix;
+  }
+
+  static String monthLabel(DateTime monthStart) {
+    const names = <String>[
+      'enero',
+      'febrero',
+      'marzo',
+      'abril',
+      'mayo',
+      'junio',
+      'julio',
+      'agosto',
+      'septiembre',
+      'octubre',
+      'noviembre',
+      'diciembre',
+    ];
+    return '${names[monthStart.month - 1]} ${monthStart.year}';
+  }
+
+  Future<void> upsertExpense({
     required BuildContext context,
     String? familyId,
     String? expenseId,
@@ -578,7 +893,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
   }) async {
     final uid = FirebaseAuth.instance.currentUser?.uid;
     if (uid == null) {
-      return null;
+      return;
     }
 
     final userDoc = await FirebaseFirestore.instance
@@ -589,7 +904,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
     if (familyId == null || familyId.isEmpty) {
       familyId = userData?['activeFamilyId'] as String?;
       if (familyId == null || familyId.isEmpty || !context.mounted) {
-        return null;
+        return;
       }
     }
     final lastUsedPaymentMethodId =
@@ -610,7 +925,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
     var methodDocs = _orderedPaymentMethodDocs(await pmCol.get());
     while (methodDocs.isEmpty) {
       if (!context.mounted) {
-        return null;
+        return;
       }
       final add = await showDialog<bool>(
         context: context,
@@ -632,24 +947,24 @@ class _ExpensesPageState extends State<ExpensesPage> {
         ),
       );
       if (add != true) {
-        return null;
+        return;
       }
       if (!context.mounted) {
-        return null;
+        return;
       }
-      await _upsertPaymentMethod(
+      await upsertPaymentMethod(
         context: context,
         familyId: familyId,
         methodId: null,
       );
       if (!context.mounted) {
-        return null;
+        return;
       }
       methodDocs = _orderedPaymentMethodDocs(await pmCol.get());
     }
 
     if (!context.mounted) {
-      return null;
+      return;
     }
 
     final amountController = TextEditingController(
@@ -951,12 +1266,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
                       }
                     },
                   ),
-                  Text(
-                    'Con tarjeta de crédito el gasto queda pendiente de ciclo hasta que registres el cierre o pago.',
-                    style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                      color: Theme.of(ctx).colorScheme.onSurfaceVariant,
-                    ),
-                  ),
                   const SizedBox(height: 12),
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -997,11 +1306,11 @@ class _ExpensesPageState extends State<ExpensesPage> {
     noteFocusNode.dispose();
 
     if (ok != true || !context.mounted) {
-      return null;
+      return;
     }
     await _deferUntilAfterRouteTransitionFrames();
     if (!context.mounted) {
-      return null;
+      return;
     }
 
     final amount = parseMoneyInput(
@@ -1012,7 +1321,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Ingresa un monto valido mayor a 0.')),
       );
-      return null;
+      return;
     }
     final methodDoc = methodDocs.firstWhere(
       (d) => d.id == selectedPaymentMethodId,
@@ -1027,18 +1336,17 @@ class _ExpensesPageState extends State<ExpensesPage> {
       lifeStatus = ExpenseLifecycle.confirmed;
     }
 
-    final fsNow = FieldValue.serverTimestamp();
-    final occurredTs = Timestamp.fromDate(
-      DateTime(selectedDate.year, selectedDate.month, selectedDate.day),
-    );
+    final now = FieldValue.serverTimestamp();
     final payload = <String, dynamic>{
       'amount': amount,
       'currency': selectedCurrency,
       'categoryKey': selectedCategory,
-      'occurredAt': occurredTs,
+      'occurredAt': Timestamp.fromDate(
+        DateTime(selectedDate.year, selectedDate.month, selectedDate.day),
+      ),
       'merchant': merchantController.text.trim(),
       'note': noteController.text.trim(),
-      'updatedAt': fsNow,
+      'updatedAt': now,
       'createdBy': uid,
       'paymentMethodId': selectedPaymentMethodId,
       'status': lifeStatus,
@@ -1048,49 +1356,18 @@ class _ExpensesPageState extends State<ExpensesPage> {
         .collection('families')
         .doc(familyId)
         .collection('expenses');
-    final listNow = Timestamp.now();
     if (expenseId == null) {
-      payload['createdAt'] = fsNow;
-      final ref = await collection.add(payload);
-      await _rememberLastUsedPaymentMethod(uid, selectedPaymentMethodId);
-      return ExpenseListEntry(
-        id: ref.id,
-        data: <String, dynamic>{
-          'amount': amount,
-          'currency': selectedCurrency,
-          'categoryKey': selectedCategory,
-          'occurredAt': occurredTs,
-          'merchant': merchantController.text.trim(),
-          'note': noteController.text.trim(),
-          'updatedAt': listNow,
-          'createdAt': listNow,
-          'createdBy': uid,
-          'paymentMethodId': selectedPaymentMethodId,
-          'status': lifeStatus,
-        },
-      );
+      payload['createdAt'] = now;
+      await collection.add(payload);
+    } else {
+      payload['fxRate'] = FieldValue.delete();
+      payload['amountInBase'] = FieldValue.delete();
+      await collection.doc(expenseId).update(payload);
     }
-    payload['fxRate'] = FieldValue.delete();
-    payload['amountInBase'] = FieldValue.delete();
-    await collection.doc(expenseId).update(payload);
     await _rememberLastUsedPaymentMethod(uid, selectedPaymentMethodId);
-    final merged = Map<String, dynamic>.from(initialData ?? {});
-    merged
-      ..['amount'] = amount
-      ..['currency'] = selectedCurrency
-      ..['categoryKey'] = selectedCategory
-      ..['occurredAt'] = occurredTs
-      ..['merchant'] = merchantController.text.trim()
-      ..['note'] = noteController.text.trim()
-      ..['updatedAt'] = listNow
-      ..['paymentMethodId'] = selectedPaymentMethodId
-      ..['status'] = lifeStatus
-      ..remove('fxRate')
-      ..remove('amountInBase');
-    return ExpenseListEntry(id: expenseId, data: merged);
   }
 
-  Future<bool> _deleteExpense(
+  Future<void> deleteExpense(
     BuildContext context,
     String familyId,
     String expenseId,
@@ -1113,7 +1390,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
       ),
     );
     if (confirmed != true) {
-      return false;
+      return;
     }
     await FirebaseFirestore.instance
         .collection('families')
@@ -1121,7 +1398,6 @@ class _ExpensesPageState extends State<ExpensesPage> {
         .collection('expenses')
         .doc(expenseId)
         .delete();
-    return true;
   }
 
   /// Devuelve el id del método de pago a usar por defecto.
@@ -1178,7 +1454,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
     );
   }
 
-  Future<void> _upsertPaymentMethod({
+  Future<void> upsertPaymentMethod({
     required BuildContext context,
     required String familyId,
     String? methodId,
@@ -1310,7 +1586,7 @@ class _ExpensesPageState extends State<ExpensesPage> {
     }
   }
 
-  Future<void> _deletePaymentMethod(
+  Future<void> deletePaymentMethod(
     BuildContext context,
     String familyId,
     String methodId,
@@ -1345,117 +1621,85 @@ class _ExpensesPageState extends State<ExpensesPage> {
         .delete();
   }
 
-  String _isoDate(DateTime d) {
-    final y = d.year.toString().padLeft(4, '0');
-    final m = d.month.toString().padLeft(2, '0');
-    final day = d.day.toString().padLeft(2, '0');
-    return '$y-$m-$day';
-  }
-
-  Future<bool> _effectivizeSingleCardExpense(
-    BuildContext context,
-    String familyId,
-    String expenseId,
-    String paymentMethodId,
-  ) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'Fecha efectiva (impacto contable)',
-    );
-    if (picked == null || !context.mounted) {
-      return false;
-    }
-    final go = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Efectivizar gasto'),
-        content: Text(
-          'Se marcará como confirmado con fecha efectiva ${_formatDate(picked)} '
-          'según la regla de tarjeta del producto.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Confirmar'),
-          ),
-        ],
-      ),
-    );
-    if (go != true || !context.mounted) {
-      return false;
-    }
-    try {
-      final callable = craftrFunctions().httpsCallable('registerCardPayment');
-      final res = await callable.call<Map<String, dynamic>>({
-        'familyId': familyId,
-        'paymentMethodId': paymentMethodId,
-        'effectiveDate': _isoDate(picked),
-        'expenseIds': [expenseId],
-      });
-      final n = (res.data['affectedCount'] as num?)?.toInt() ?? 0;
-      if (!context.mounted) {
-        return false;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            n > 0 ? 'Listo: $n gasto actualizado.' : 'No hubo cambios.',
-          ),
-        ),
-      );
-      if (n > 0) {
-        return true;
-      }
-      return false;
-    } on FirebaseFunctionsException catch (e) {
-      if (!context.mounted) {
-        return false;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'No se pudo efectivizar')),
-      );
-      return false;
-    }
-  }
-
-  Future<void> _registerCardCycleClose(
-    BuildContext context,
-    String familyId,
-    String paymentMethodId,
-  ) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'Fecha de cierre del resumen (incluye compras hasta ese día)',
-    );
-    if (picked == null || !context.mounted) {
+  /// Completa cuotas faltantes de planes activos (planes viejos o parciales).
+  Future<void> _ensureInstallmentPlansMaterialized(String familyId) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
       return;
     }
+    final familyRef = FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId);
+    final templates = await familyRef
+        .collection('recurringTemplates')
+        .where('type', isEqualTo: 'installment')
+        .where('active', isEqualTo: true)
+        .get();
+    if (templates.docs.isEmpty) {
+      return;
+    }
+
+    final pmSnap = await familyRef.collection('paymentMethods').get();
+    final pmTypeById = <String, String>{
+      for (final d in pmSnap.docs)
+        d.id: d.data()['type'] as String? ?? PaymentMethodTypes.other,
+    };
+
+    for (final doc in templates.docs) {
+      final t = doc.data();
+      final total = t['totalInstallments'] as int?;
+      final startPeriodKey = t['startPeriodKey'] as String?;
+      final amount = (t['amount'] as num?)?.toDouble();
+      if (total == null ||
+          total < 1 ||
+          startPeriodKey == null ||
+          amount == null ||
+          amount <= 0) {
+        continue;
+      }
+      final paymentMethodId = t['paymentMethodId'] as String? ?? '';
+      final mType = pmTypeById[paymentMethodId] ?? PaymentMethodTypes.other;
+      await _materializeInstallmentExpenses(
+        familyId: familyId,
+        templateId: doc.id,
+        amount: amount,
+        currency: normalizeCurrency(
+          t['currency'] as String?,
+          fallback: 'ARS',
+        ),
+        categoryKey: t['categoryKey'] as String? ?? 'other',
+        paymentMethodId: paymentMethodId,
+        status: ExpenseLifecycle.statusForPaymentMethodType(mType),
+        merchant: t['merchant'] as String?,
+        note: t['note'] as String?,
+        startPeriodKey: startPeriodKey,
+        totalInstallments: total,
+        createdBy: uid,
+      );
+    }
+  }
+
+  Future<void> stopInstallmentPlan({
+    required BuildContext context,
+    required String familyId,
+    required DocumentReference<Map<String, dynamic>> templateRef,
+  }) async {
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Registrar cierre de resumen'),
-        content: Text(
-          'Los gastos pendientes de esta tarjeta con fecha de compra hasta '
-          '${_formatDate(picked)} pasan a confirmados con esa fecha efectiva.',
+        title: const Text('Cancelar plan'),
+        content: const Text(
+          'Se detienen las cuotas futuras. Los gastos de este mes '
+          'y anteriores se mantienen.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+            child: const Text('Volver'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Aplicar'),
+            child: const Text('Detener plan'),
           ),
         ],
       ),
@@ -1463,66 +1707,463 @@ class _ExpensesPageState extends State<ExpensesPage> {
     if (go != true || !context.mounted) {
       return;
     }
+
     try {
-      final callable = craftrFunctions().httpsCallable(
-        'registerCardCycleClose',
-      );
-      final res = await callable.call<Map<String, dynamic>>({
-        'familyId': familyId,
-        'paymentMethodId': paymentMethodId,
-        'closingDate': _isoDate(picked),
+      final now = DateTime.now();
+      final currentKey = expensePeriodKey(now.year, now.month);
+      final expenses = await FirebaseFirestore.instance
+          .collection('families')
+          .doc(familyId)
+          .collection('expenses')
+          .where('recurringTemplateId', isEqualTo: templateRef.id)
+          .get();
+
+      const chunk = 400;
+      final toDelete = expenses.docs.where((d) {
+        final key = d.data()['recurringPeriodKey'] as String? ?? '';
+        return key.compareTo(currentKey) > 0;
+      }).toList();
+
+      for (var i = 0; i < toDelete.length; i += chunk) {
+        final batch = FirebaseFirestore.instance.batch();
+        final end = (i + chunk).clamp(0, toDelete.length);
+        for (final doc in toDelete.sublist(i, end)) {
+          batch.delete(doc.reference);
+        }
+        await batch.commit();
+      }
+
+      await templateRef.update({
+        'active': false,
+        'updatedAt': FieldValue.serverTimestamp(),
       });
-      final n = (res.data['affectedCount'] as num?)?.toInt() ?? 0;
+
       if (!context.mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Cierre registrado: $n gastos efectivizados.')),
+        const SnackBar(content: Text('Plan detenido.')),
       );
-      if (n > 0) {
-        _requestExpensesReload();
-      }
-    } on FirebaseFunctionsException catch (e) {
+    } catch (_) {
       if (!context.mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'No se pudo registrar el cierre')),
+        const SnackBar(
+          content: Text('No se pudo detener el plan. Probá de nuevo.'),
+        ),
       );
     }
   }
 
-  Future<void> _registerCardPaymentAllPending(
-    BuildContext context,
-    String familyId,
-    String paymentMethodId,
-  ) async {
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: DateTime.now(),
-      firstDate: DateTime(2020),
-      lastDate: DateTime(2100),
-      helpText: 'Fecha en que considerás pagado el saldo pendiente',
-    );
-    if (picked == null || !context.mounted) {
+  Future<void> createScheduledExpense({required BuildContext context}) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
       return;
     }
+
+    final userDoc = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .get();
+    final familyId = userDoc.data()?['activeFamilyId'] as String? ?? '';
+    if (familyId.isEmpty || !context.mounted) {
+      return;
+    }
+    final lastUsedPaymentMethodId =
+        userDoc.data()?['lastUsedPaymentMethodId'] as String?;
+    final userData = userDoc.data();
+
+    final pmCol = FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId)
+        .collection('paymentMethods');
+    final familyDoc = await FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId)
+        .get();
+    final baseCurrency = normalizeCurrency(
+      familyDoc.data()?['baseCurrency'] as String?,
+      fallback: 'ARS',
+    );
+    var methodDocs = _orderedPaymentMethodDocs(await pmCol.get());
+    while (methodDocs.isEmpty) {
+      if (!context.mounted) {
+        return;
+      }
+      final add = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Métodos de pago'),
+          content: const Text(
+            'Para un gasto programado necesitás al menos un método de pago.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Agregar método'),
+            ),
+          ],
+        ),
+      );
+      if (add != true) {
+        return;
+      }
+      if (!context.mounted) {
+        return;
+      }
+      await upsertPaymentMethod(
+        context: context,
+        familyId: familyId,
+        methodId: null,
+      );
+      if (!context.mounted) {
+        return;
+      }
+      methodDocs = _orderedPaymentMethodDocs(await pmCol.get());
+    }
+
+    if (!context.mounted) {
+      return;
+    }
+
+    final amountController = TextEditingController();
+    final dayController = TextEditingController(
+      text: '${DateTime.now().day.clamp(1, 28)}',
+    );
+    final merchantController = TextEditingController();
+    final noteController = TextEditingController();
+    var amountUnknown = false;
+    var selectedCategory = kExpenseCategories.first.key;
+    var startMonth = DateTime(DateTime.now().year, DateTime.now().month, 1);
+    final availableCurrencies = accountExpenseCurrenciesFromUserData(
+      userData,
+      Localizations.localeOf(context),
+    );
+    var selectedCurrency = availableCurrencies.first;
+    final pmIds = methodDocs.map((d) => d.id).toSet();
+    var selectedPaymentMethodId = _defaultPaymentMethodId(
+      methodDocs,
+      preferredId: lastUsedPaymentMethodId,
+    )!;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) {
+          return AlertDialog(
+            title: const Text('Gasto programado'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: dayController,
+                    keyboardType: const TextInputType.numberWithOptions(
+                      signed: false,
+                    ),
+                    decoration: const InputDecoration(
+                      labelText: 'Día del mes *',
+                      hintText: '1–28',
+                      helperText: 'Se repite cada mes en este día',
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Todavía no sé el monto'),
+                    subtitle: const Text(
+                      'Te vamos a recordar cargarlo cuando llegue el día',
+                    ),
+                    value: amountUnknown,
+                    onChanged: (v) => setLocal(() => amountUnknown = v),
+                  ),
+                  if (!amountUnknown) ...[
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: amountController,
+                      keyboardType: const TextInputType.numberWithOptions(
+                        decimal: true,
+                      ),
+                      decoration: InputDecoration(
+                        labelText: 'Monto *',
+                        helperText: 'Moneda del hogar: $baseCurrency',
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      key: ValueKey<String>('sch-currency-$selectedCurrency'),
+                      initialValue: selectedCurrency,
+                      decoration: const InputDecoration(labelText: 'Moneda *'),
+                      items: availableCurrencies
+                          .map(
+                            (currency) => DropdownMenuItem<String>(
+                              value: currency,
+                              child: Text(currency),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setLocal(() => selectedCurrency = value);
+                        }
+                      },
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: merchantController,
+                    decoration: const InputDecoration(
+                      labelText: 'Comercio / nombre (opcional)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: noteController,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: 'Nota (opcional)',
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey<String>('sch-cat-$selectedCategory'),
+                    initialValue: selectedCategory,
+                    decoration: const InputDecoration(labelText: 'Categoría *'),
+                    items: kExpenseCategories
+                        .map(
+                          (c) => DropdownMenuItem<String>(
+                            value: c.key,
+                            child: Text(c.label),
+                          ),
+                        )
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) {
+                        setLocal(() => selectedCategory = v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  DropdownButtonFormField<String>(
+                    key: ValueKey<String>('sch-pm-$selectedPaymentMethodId'),
+                    initialValue: selectedPaymentMethodId,
+                    decoration: const InputDecoration(
+                      labelText: 'Método de pago *',
+                    ),
+                    items: methodDocs.map((d) {
+                      final m = d.data();
+                      final t =
+                          m['type'] as String? ?? PaymentMethodTypes.other;
+                      final n = m['name'] as String? ?? '—';
+                      return DropdownMenuItem<String>(
+                        value: d.id,
+                        child: Text('$n · ${PaymentMethodTypes.label(t)}'),
+                      );
+                    }).toList(),
+                    onChanged: (v) {
+                      if (v != null && pmIds.contains(v)) {
+                        setLocal(() => selectedPaymentMethodId = v);
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 8),
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Primer mes *'),
+                    subtitle: Text(monthLabel(startMonth)),
+                    trailing: const Icon(Icons.calendar_today_outlined),
+                    onTap: () async {
+                      final picked = await showDatePicker(
+                        context: ctx,
+                        initialDate: startMonth,
+                        firstDate: DateTime(
+                          DateTime.now().year,
+                          DateTime.now().month,
+                          1,
+                        ),
+                        lastDate: DateTime(2100),
+                        helpText: 'Mes del primer cargo',
+                      );
+                      if (picked != null) {
+                        setLocal(
+                          () => startMonth = DateTime(
+                            picked.year,
+                            picked.month,
+                            1,
+                          ),
+                        );
+                      }
+                    },
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Programar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+
+    if (ok != true || !context.mounted) {
+      return;
+    }
+    await _deferUntilAfterRouteTransitionFrames();
+    if (!context.mounted) {
+      return;
+    }
+
+    final day = int.tryParse(dayController.text.trim());
+    if (day == null || day < 1 || day > 28) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Indicá un día entre 1 y 28.')),
+      );
+      return;
+    }
+
+    double amount = 0;
+    if (!amountUnknown) {
+      final rawAmount = parseMoneyInput(
+        amountController.text,
+        Localizations.localeOf(context),
+      );
+      if (rawAmount == null || rawAmount <= 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Ingresá un monto válido mayor a 0.')),
+        );
+        return;
+      }
+      amount = rawAmount;
+    }
+
+    final startPeriodKey = expensePeriodKey(startMonth.year, startMonth.month);
+    final methodDoc = methodDocs.firstWhere(
+      (d) => d.id == selectedPaymentMethodId,
+    );
+    final mType =
+        methodDoc.data()['type'] as String? ?? PaymentMethodTypes.other;
+    final lifeStatus = ExpenseLifecycle.statusForPaymentMethodType(mType);
+
+    final now = FieldValue.serverTimestamp();
+    final payload = <String, dynamic>{
+      'active': true,
+      'amount': amount,
+      'amountPending': amountUnknown,
+      'dayOfMonth': day,
+      'currency': selectedCurrency,
+      'categoryKey': selectedCategory,
+      'type': 'fixed_monthly',
+      'generationDay': 'month_start',
+      'startPeriodKey': startPeriodKey,
+      'createdAt': now,
+      'updatedAt': now,
+      'createdBy': uid,
+      'paymentMethodId': selectedPaymentMethodId,
+    };
+    final mer = merchantController.text.trim();
+    if (mer.isNotEmpty) {
+      payload['merchant'] = mer;
+    }
+    final nt = noteController.text.trim();
+    if (nt.isNotEmpty) {
+      payload['note'] = nt;
+    }
+
+    final familyRef = FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId);
+    final templateRef = familyRef.collection('recurringTemplates').doc();
+    await templateRef.set(payload);
+
+    if (!amountUnknown) {
+      await _materializeScheduledExpenseIfDue(
+        familyId: familyId,
+        templateId: templateRef.id,
+        template: {
+          ...payload,
+          'amount': amount,
+          'amountPending': false,
+          'dayOfMonth': day,
+          'currency': selectedCurrency,
+          'categoryKey': selectedCategory,
+          'paymentMethodId': selectedPaymentMethodId,
+          'merchant': mer.isEmpty ? null : mer,
+          'note': nt.isEmpty ? null : nt,
+          'startPeriodKey': startPeriodKey,
+          'active': true,
+          'type': 'fixed_monthly',
+        },
+        status: lifeStatus,
+        createdBy: uid,
+        now: DateTime.now(),
+      );
+    }
+
+    await _rememberLastUsedPaymentMethod(uid, selectedPaymentMethodId);
+
+    if (!context.mounted) {
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          amountUnknown
+              ? 'Programado: te recordaremos cargar el monto el día $day.'
+              : 'Gasto programado para el día $day de cada mes.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> fillScheduledExpenseAmount({
+    required BuildContext context,
+    required String familyId,
+    required DocumentReference<Map<String, dynamic>> templateRef,
+    required Map<String, dynamic> template,
+    required String periodKey,
+  }) {
+    return fillScheduledExpenseAmountDialog(
+      context: context,
+      familyId: familyId,
+      templateRef: templateRef,
+      template: template,
+      periodKey: periodKey,
+    );
+  }
+
+  Future<void> stopScheduledExpense({
+    required BuildContext context,
+    required DocumentReference<Map<String, dynamic>> templateRef,
+  }) async {
     final go = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Registrar pago de tarjeta'),
-        content: Text(
-          'Se efectivizarán todos los gastos pendientes de esta tarjeta '
-          'con fecha efectiva ${_formatDate(picked)}.',
+        title: const Text('Detener programado'),
+        content: const Text(
+          'No se generarán más cargos. Los gastos ya cargados se mantienen.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar'),
+            child: const Text('Volver'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(ctx, true),
-            child: const Text('Aplicar'),
+            child: const Text('Detener'),
           ),
         ],
       ),
@@ -1531,44 +2172,170 @@ class _ExpensesPageState extends State<ExpensesPage> {
       return;
     }
     try {
-      final callable = craftrFunctions().httpsCallable('registerCardPayment');
-      final res = await callable.call<Map<String, dynamic>>({
-        'familyId': familyId,
-        'paymentMethodId': paymentMethodId,
-        'effectiveDate': _isoDate(picked),
+      await templateRef.update({
+        'active': false,
+        'updatedAt': FieldValue.serverTimestamp(),
       });
-      final n = (res.data['affectedCount'] as num?)?.toInt() ?? 0;
       if (!context.mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Pago registrado: $n gastos efectivizados.')),
+        const SnackBar(content: Text('Gasto programado detenido.')),
       );
-      if (n > 0) {
-        _requestExpensesReload();
-      }
-    } on FirebaseFunctionsException catch (e) {
+    } catch (_) {
       if (!context.mounted) {
         return;
       }
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message ?? 'No se pudo registrar el pago')),
+        const SnackBar(
+          content: Text('No se pudo detener. Probá de nuevo.'),
+        ),
       );
     }
+  }
+
+  Future<void> _ensureScheduledExpensesMaterialized(String familyId) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) {
+      return;
+    }
+    final familyRef = FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId);
+    final templates = await familyRef
+        .collection('recurringTemplates')
+        .where('type', isEqualTo: 'fixed_monthly')
+        .where('active', isEqualTo: true)
+        .get();
+    if (templates.docs.isEmpty) {
+      return;
+    }
+
+    final pmSnap = await familyRef.collection('paymentMethods').get();
+    final pmTypeById = <String, String>{
+      for (final d in pmSnap.docs)
+        d.id: d.data()['type'] as String? ?? PaymentMethodTypes.other,
+    };
+    final now = DateTime.now();
+
+    for (final doc in templates.docs) {
+      final t = doc.data();
+      if (!canMaterializeScheduledExpense(t)) {
+        continue;
+      }
+      final paymentMethodId = t['paymentMethodId'] as String? ?? '';
+      final mType = pmTypeById[paymentMethodId] ?? PaymentMethodTypes.other;
+      await _materializeScheduledExpenseIfDue(
+        familyId: familyId,
+        templateId: doc.id,
+        template: t,
+        status: ExpenseLifecycle.statusForPaymentMethodType(mType),
+        createdBy: uid,
+        now: now,
+      );
+    }
+  }
+
+  Future<void> _materializeScheduledExpenseIfDue({
+    required String familyId,
+    required String templateId,
+    required Map<String, dynamic> template,
+    required String status,
+    required String createdBy,
+    required DateTime now,
+  }) async {
+    if (!canMaterializeScheduledExpense(template)) {
+      return;
+    }
+    final dayRaw = template['dayOfMonth'];
+    final dayOfMonth = dayRaw is int
+        ? dayRaw
+        : (dayRaw as num).toInt();
+    final periodKey = expensePeriodKey(now.year, now.month);
+    final startPeriodKey = template['startPeriodKey'] as String?;
+    if (startPeriodKey != null &&
+        startPeriodKey.isNotEmpty &&
+        periodKey.compareTo(startPeriodKey) < 0) {
+      return;
+    }
+    if (!isScheduledDueDateReached(
+      now: now,
+      periodKey: periodKey,
+      dayOfMonth: dayOfMonth,
+    )) {
+      return;
+    }
+
+    final expensesCol = FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId)
+        .collection('expenses');
+    final deterministicRef = expensesCol.doc(
+      scheduledExpenseId(templateId, periodKey),
+    );
+    final existing = await deterministicRef.get();
+    if (existing.exists) {
+      return;
+    }
+    final linked = await expensesCol
+        .where('recurringTemplateId', isEqualTo: templateId)
+        .where('recurringPeriodKey', isEqualTo: periodKey)
+        .limit(1)
+        .get();
+    if (linked.docs.isNotEmpty) {
+      return;
+    }
+
+    final amount = (template['amount'] as num).toDouble();
+    final occurredAt = scheduledOccurredAt(now.year, now.month, dayOfMonth);
+    final payload = <String, dynamic>{
+      'amount': amount,
+      'currency': normalizeCurrency(
+        template['currency'] as String?,
+        fallback: 'ARS',
+      ),
+      'categoryKey': template['categoryKey'] as String? ?? 'other',
+      'occurredAt': Timestamp.fromDate(occurredAt),
+      'createdAt': FieldValue.serverTimestamp(),
+      'updatedAt': FieldValue.serverTimestamp(),
+      'createdBy': createdBy,
+      'status': status,
+      'recurringTemplateId': templateId,
+      'recurringPeriodKey': periodKey,
+    };
+    final paymentMethodId = template['paymentMethodId'] as String?;
+    if (paymentMethodId != null && paymentMethodId.isNotEmpty) {
+      payload['paymentMethodId'] = paymentMethodId;
+    }
+    final merchant = template['merchant'] as String?;
+    if (merchant != null && merchant.trim().isNotEmpty) {
+      payload['merchant'] = merchant.trim();
+    }
+    final note = template['note'] as String?;
+    if (note != null && note.trim().isNotEmpty) {
+      payload['note'] = note.trim();
+    }
+    await deterministicRef.set(payload);
+    await FirebaseFirestore.instance
+        .collection('families')
+        .doc(familyId)
+        .collection('recurringTemplates')
+        .doc(templateId)
+        .update({
+          'lastGeneratedPeriod': periodKey,
+          'updatedAt': FieldValue.serverTimestamp(),
+        });
   }
 }
 
 class _ExpensesContent extends StatefulWidget {
   const _ExpensesContent({
-    super.key,
     required this.familyId,
     required this.isActive,
-    required this.expensesReloadToken,
   });
 
   final String familyId;
   final bool isActive;
-  final int expensesReloadToken;
 
   @override
   State<_ExpensesContent> createState() => _ExpensesContentState();
@@ -1578,47 +2345,44 @@ class _ExpensesContentState extends State<_ExpensesContent> {
   late DateTime _now;
   DateTime? _selectedMonthStart;
   Timer? _ticker;
-
-  List<ExpenseListEntry> _expenseEntries = const [];
-  bool _expensesLoading = false;
-  Object? _expensesError;
-  int _expenseLoadGen = 0;
+  bool _backfillStarted = false;
 
   @override
   void initState() {
     super.initState();
     _now = DateTime.now();
+    // Keep the month window in sync when month/timezone changes.
     _ticker = Timer.periodic(const Duration(minutes: 1), (_) {
       if (!mounted) {
         return;
       }
-      final next = DateTime.now();
-      if (_selectedMonthStart == null &&
-          (_now.year != next.year || _now.month != next.month)) {
-        setState(() => _now = next);
-      } else {
-        _now = next;
-      }
+      setState(() {
+        _now = DateTime.now();
+      });
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (widget.isActive) {
-        unawaited(_loadExpensesIfActive());
-      }
+      _runRecurringBackfillOnce();
     });
+  }
+
+  void _runRecurringBackfillOnce() {
+    if (_backfillStarted || !widget.isActive) {
+      return;
+    }
+    _backfillStarted = true;
+    final state = context.findAncestorStateOfType<ExpensesPageState>();
+    state?._ensureInstallmentPlansMaterialized(widget.familyId);
+    state?._ensureScheduledExpensesMaterialized(widget.familyId);
   }
 
   @override
   void didUpdateWidget(covariant _ExpensesContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.familyId != oldWidget.familyId) {
-      _expenseLoadGen++;
-      _expenseEntries = const [];
-    }
-    if (widget.isActive &&
-        (!oldWidget.isActive ||
-            widget.expensesReloadToken != oldWidget.expensesReloadToken ||
-            widget.familyId != oldWidget.familyId)) {
-      unawaited(_loadExpensesIfActive());
+    if (widget.isActive && !oldWidget.isActive) {
+      _backfillStarted = false;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _runRecurringBackfillOnce();
+      });
     }
   }
 
@@ -1626,114 +2390,6 @@ class _ExpensesContentState extends State<_ExpensesContent> {
   void dispose() {
     _ticker?.cancel();
     super.dispose();
-  }
-
-  Future<void> _loadExpensesIfActive() async {
-    if (!widget.isActive || !mounted) {
-      return;
-    }
-    final gen = ++_expenseLoadGen;
-    final familyId = widget.familyId;
-    final viewed = _viewedMonthStart;
-    final monthWindow = expenseMonthWindowForMonth(viewed.year, viewed.month);
-    final q = FirebaseFirestore.instance
-        .collection('families')
-        .doc(familyId)
-        .collection('expenses')
-        .where(
-          'occurredAt',
-          isGreaterThanOrEqualTo: Timestamp.fromDate(
-            monthWindow.startInclusive,
-          ),
-        )
-        .where(
-          'occurredAt',
-          isLessThan: Timestamp.fromDate(monthWindow.endExclusive),
-        )
-        .orderBy('occurredAt', descending: true);
-
-    final showBlockingSpinner = _expenseEntries.isEmpty;
-    if (showBlockingSpinner) {
-      setState(() {
-        _expensesLoading = true;
-        _expensesError = null;
-      });
-    }
-    try {
-      final snap = await q.get();
-      if (!mounted || gen != _expenseLoadGen) {
-        return;
-      }
-      setState(() {
-        _expenseEntries = snap.docs.map(ExpenseListEntry.fromQueryDoc).toList();
-        _expensesLoading = false;
-        _expensesError = null;
-      });
-    } catch (e) {
-      if (!mounted || gen != _expenseLoadGen) {
-        return;
-      }
-      setState(() {
-        _expensesLoading = false;
-        _expensesError = e;
-      });
-    }
-  }
-
-  /// Removes one row locally after a successful delete (no full refetch).
-  void applyExpenseDeleted(String id) {
-    if (!mounted) {
-      return;
-    }
-    setState(() {
-      _expenseEntries = [
-        for (final e in _expenseEntries)
-          if (e.id != id) e,
-      ];
-    });
-  }
-
-  /// Inserts or replaces one row and keeps [occurredAt] descending order.
-  void applyUpsertEntry(ExpenseListEntry entry) {
-    if (!mounted) {
-      return;
-    }
-    final monthWindow = expenseMonthWindowForMonth(
-      _viewedMonthStart.year,
-      _viewedMonthStart.month,
-    );
-    final od = entry.occurredAt;
-    final inMonth = od != null && monthWindow.contains(od);
-    setState(() {
-      final without = <ExpenseListEntry>[
-        for (final e in _expenseEntries)
-          if (e.id != entry.id) e,
-      ];
-      if (!inMonth) {
-        _expenseEntries = without;
-        return;
-      }
-      without.add(entry);
-      without.sort((a, b) {
-        final da = a.occurredAt;
-        final db = b.occurredAt;
-        if (da == null && db == null) {
-          return a.id.compareTo(b.id);
-        }
-        if (da == null) {
-          return 1;
-        }
-        if (db == null) {
-          return -1;
-        }
-        final c = db.compareTo(da);
-        if (c != 0) {
-          return c;
-        }
-        return a.id.compareTo(b.id);
-      });
-      _expenseEntries = without;
-    });
   }
 
   DateTime get _currentMonthStart => DateTime(_now.year, _now.month, 1);
@@ -1752,9 +2408,6 @@ class _ExpensesContentState extends State<_ExpensesContent> {
           ? null
           : moved;
     });
-    if (widget.isActive) {
-      unawaited(_loadExpensesIfActive());
-    }
   }
 
   Future<void> _pickViewedMonth(BuildContext context) async {
@@ -1774,9 +2427,6 @@ class _ExpensesContentState extends State<_ExpensesContent> {
           ? null
           : normalized;
     });
-    if (widget.isActive) {
-      unawaited(_loadExpensesIfActive());
-    }
   }
 
   bool _sameMonth(DateTime a, DateTime b) =>
@@ -1808,10 +2458,21 @@ class _ExpensesContentState extends State<_ExpensesContent> {
       viewedMonthStart.year,
       viewedMonthStart.month,
     );
+    final monthStartTs = Timestamp.fromDate(monthWindow.startInclusive);
+    final monthEndTs = Timestamp.fromDate(monthWindow.endExclusive);
     final familyRef = FirebaseFirestore.instance
         .collection('families')
         .doc(familyId);
     final pmQuery = familyRef.collection('paymentMethods');
+    final expensesQuery = familyRef
+        .collection('expenses')
+        .where('occurredAt', isGreaterThanOrEqualTo: monthStartTs)
+        .where('occurredAt', isLessThan: monthEndTs)
+        .orderBy('occurredAt', descending: true);
+
+    if (!widget.isActive) {
+      return const SizedBox.shrink();
+    }
 
     return StreamBuilder<DocumentSnapshot<Map<String, dynamic>>>(
       stream: familyRef.snapshots(),
@@ -1841,803 +2502,637 @@ class _ExpensesContentState extends State<_ExpensesContent> {
                       d.data()['type'] as String? ?? PaymentMethodTypes.other,
                   nameOf: (d) => d.data()['name'] as String? ?? '',
                 );
-            final pmById = <String, Map<String, dynamic>>{
-              for (final d in pmDocs) d.id: d.data(),
-            };
+            return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+              stream: expensesQuery.snapshots(),
+              builder: (context, snap) {
+                if (snap.connectionState == ConnectionState.waiting) {
+                  return const Center(child: CircularProgressIndicator());
+                }
+                if (snap.hasError) {
+                  return _ErrorState(
+                    onRetry: () {},
+                    message: 'No se pudieron cargar los gastos.',
+                  );
+                }
 
-            if (_expensesLoading && _expenseEntries.isEmpty) {
-              return const Center(child: CircularProgressIndicator());
-            }
-            if (_expensesError != null && _expenseEntries.isEmpty) {
-              return _ErrorState(
-                onRetry: () => unawaited(_loadExpensesIfActive()),
-                message: 'No se pudieron cargar los gastos.',
-              );
-            }
+                final docs = snap.data?.docs ?? [];
+                final monthlyDocs = docs.where((doc) {
+                  final occurredAt = (doc.data()['occurredAt'] as Timestamp?)
+                      ?.toDate();
+                  return monthWindow.contains(occurredAt);
+                }).toList();
 
-            final monthlyEntries = _expenseEntries.where((e) {
-              final occurredAt = e.occurredAt;
-              return monthWindow.contains(occurredAt);
-            }).toList();
+                final monthlyEffectiveByCurrency = <String, double>{};
+                final byCategoryCurrency = <String, Map<String, double>>{};
+                final byPaymentMethodCurrency = <String, Map<String, double>>{};
+                for (final doc in monthlyDocs) {
+                  final data = doc.data();
+                  if (!ExpenseLifecycle.countsTowardEffectiveMonthly(data)) {
+                    continue;
+                  }
+                  final amount = expenseAmount(data);
+                  final currency = expenseCurrency(
+                    data,
+                    fallback: baseCurrency,
+                  );
+                  final categoryKey = data['categoryKey'] as String? ?? 'other';
+                  final categoryTotals = byCategoryCurrency.putIfAbsent(
+                    categoryKey,
+                    () => <String, double>{},
+                  );
+                  categoryTotals[currency] =
+                      (categoryTotals[currency] ?? 0) + amount;
+                  monthlyEffectiveByCurrency[currency] =
+                      (monthlyEffectiveByCurrency[currency] ?? 0) + amount;
+                  final pmId = data['paymentMethodId'] as String?;
+                  if (pmId != null && pmId.isNotEmpty) {
+                    final pmTotals = byPaymentMethodCurrency.putIfAbsent(
+                      pmId,
+                      () => <String, double>{},
+                    );
+                    pmTotals[currency] = (pmTotals[currency] ?? 0) + amount;
+                  }
+                }
 
-            final visibleExpenseDocs = monthlyEntries
-                .where(
-                  (e) =>
-                      (e.data['status'] as String?) !=
-                      ExpenseLifecycle.cancelled,
-                )
-                .toList(growable: false);
+                final scheme = Theme.of(context).colorScheme;
+                final state = context
+                    .findAncestorStateOfType<ExpensesPageState>();
 
-            final monthlyEffectiveByCurrency = <String, double>{};
-            final monthlyPendingByCurrency = <String, double>{};
-            final byCategoryCurrency = <String, Map<String, double>>{};
-            for (final e in monthlyEntries) {
-              final data = e.data;
-              if ((data['status'] as String?) == ExpenseLifecycle.cancelled) {
-                continue;
-              }
-              final amount = expenseAmount(data);
-              final currency = expenseCurrency(data, fallback: baseCurrency);
-              final categoryKey = data['categoryKey'] as String? ?? 'other';
-              final categoryTotals = byCategoryCurrency.putIfAbsent(
-                categoryKey,
-                () => <String, double>{},
-              );
-              categoryTotals[currency] =
-                  (categoryTotals[currency] ?? 0) + amount;
-              if (ExpenseLifecycle.countsTowardEffectiveMonthly(data)) {
-                monthlyEffectiveByCurrency[currency] =
-                    (monthlyEffectiveByCurrency[currency] ?? 0) + amount;
-              } else if ((data['status'] as String?) ==
-                  ExpenseLifecycle.pendingCardCycle) {
-                monthlyPendingByCurrency[currency] =
-                    (monthlyPendingByCurrency[currency] ?? 0) + amount;
-              }
-            }
-
-            final scheme = Theme.of(context).colorScheme;
-            final state = context.findAncestorStateOfType<_ExpensesPageState>();
-
-            return RefreshIndicator(
-              onRefresh: () async {
-                await _loadExpensesIfActive();
-              },
-              child: ListView(
-                physics: const AlwaysScrollableScrollPhysics(),
-                padding: EdgeInsets.fromLTRB(
-                  24,
-                  MediaQuery.paddingOf(context).top +
-                      kSanctuaryAppBarToolbarHeight +
-                      8,
-                  24,
-                  sanctuaryScrollBottomPadding(context),
-                ),
-                children: [
-                  Text(
-                    'Gastos y finanzas',
-                    style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.4,
-                    ),
+                return ListView(
+                  padding: EdgeInsets.fromLTRB(
+                    24,
+                    MediaQuery.paddingOf(context).top +
+                        kSanctuaryAppBarToolbarHeight +
+                        8,
+                    24,
+                    sanctuaryScrollBottomPadding(context),
                   ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Seguí el ritmo del mes y registrá cada movimiento.',
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                      height: 1.45,
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Mes anterior',
-                        onPressed: () => _shiftViewedMonth(-1),
-                        icon: const Icon(Icons.chevron_left_rounded),
-                      ),
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => _pickViewedMonth(context),
-                          icon: const Icon(Icons.calendar_month_outlined),
-                          label: Text(_monthLabel(viewedMonthStart)),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Mes siguiente',
-                        onPressed: _isViewingCurrentMonth
-                            ? null
-                            : () => _shiftViewedMonth(1),
-                        icon: const Icon(Icons.chevron_right_rounded),
-                      ),
-                    ],
-                  ),
-                  if (!_isViewingCurrentMonth)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 6),
-                      child: TextButton(
-                        onPressed: () {
-                          setState(() => _selectedMonthStart = null);
-                          if (widget.isActive) {
-                            unawaited(_loadExpensesIfActive());
-                          }
-                        },
-                        child: const Text('Volver al mes actual'),
-                      ),
-                    ),
-                  const SizedBox(height: 20),
-                  CozyCard(
-                    color: scheme.surfaceContainerLow,
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Gasto reconocido de ${_monthLabel(viewedMonthStart)}',
-                          style: Theme.of(context).textTheme.labelLarge
-                              ?.copyWith(
-                                color: scheme.secondary,
-                                fontWeight: FontWeight.w600,
-                              ),
-                        ),
-                        const SizedBox(height: 8),
-                        if (monthlyEffectiveByCurrency.isEmpty)
-                          Text(
-                            'Sin movimientos en ${_monthLabel(viewedMonthStart)}',
-                            style: Theme.of(context).textTheme.titleMedium
-                                ?.copyWith(fontWeight: FontWeight.w700),
-                          )
-                        else
-                          ...formatTotalsByCurrency(
-                            monthlyEffectiveByCurrency,
-                            Localizations.localeOf(context),
-                          ).map(
-                            (line) => Text(
-                              line,
-                              style: Theme.of(context).textTheme.headlineSmall
-                                  ?.copyWith(fontWeight: FontWeight.w800),
-                            ),
-                          ),
-                        if (monthlyPendingByCurrency.isNotEmpty) ...[
-                          const SizedBox(height: 10),
-                          Text(
-                            'Pendiente en tarjeta (aún no en resumen):',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  color: scheme.onSurfaceVariant,
-                                  height: 1.4,
-                                ),
-                          ),
-                          ...formatTotalsByCurrency(
-                            monthlyPendingByCurrency,
-                            Localizations.localeOf(context),
-                          ).map(
-                            (line) => Text(
-                              line,
-                              style: Theme.of(context).textTheme.bodyMedium
-                                  ?.copyWith(
-                                    color: scheme.onSurfaceVariant,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 8),
-                        Text(
-                          'Suma movimientos del mes elegido que ya impactan como débito/efectivo.',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(color: scheme.onSurfaceVariant),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  CozyCard(
-                    color: scheme.surfaceContainer,
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Por categoría',
-                          style: Theme.of(context).textTheme.titleMedium
-                              ?.copyWith(
-                                fontWeight: FontWeight.w800,
-                                color: scheme.primary,
-                              ),
-                        ),
-                        const SizedBox(height: 12),
-                        if (byCategoryCurrency.isEmpty)
-                          Text(
-                            'Sin datos aún.',
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: scheme.onSurfaceVariant),
-                          )
-                        else
-                          ...kExpenseCategories
-                              .where(
-                                (c) => byCategoryCurrency.containsKey(c.key),
-                              )
-                              .map((c) {
-                                final accent = expenseCategoryAccent(
-                                  scheme,
-                                  c.colorIndex,
-                                );
-                                return Padding(
-                                  padding: const EdgeInsets.only(bottom: 10),
-                                  child: Row(
-                                    children: [
-                                      Icon(c.icon, color: accent, size: 22),
-                                      const SizedBox(width: 10),
-                                      Expanded(child: Text(c.label)),
-                                      Text(
-                                        formatTotalsByCurrency(
-                                          byCategoryCurrency[c.key] ??
-                                              const <String, double>{},
-                                          Localizations.localeOf(context),
-                                        ).join(' · '),
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .titleSmall
-                                            ?.copyWith(
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  CozyCard(
-                    color: scheme.surfaceContainer,
-                    padding: const EdgeInsets.all(22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Expanded(
-                              child: Text(
-                                'Métodos de pago',
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.w800,
-                                      color: scheme.primary,
-                                    ),
-                              ),
-                            ),
-                            if (state != null)
-                              TextButton.icon(
-                                onPressed: () => state._upsertPaymentMethod(
-                                  context: context,
-                                  familyId: familyId,
-                                  methodId: null,
-                                ),
-                                icon: const Icon(Icons.add_rounded, size: 20),
-                                label: const Text('Agregar'),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 12),
-                        if (pmDocs.isEmpty)
-                          Text(
-                            'Todavía no cargaste métodos. Agregá uno para asignarlo a cada gasto.',
-                            style: Theme.of(context).textTheme.bodyMedium
-                                ?.copyWith(color: scheme.onSurfaceVariant),
-                          )
-                        else
-                          ...pmDocs.map((d) {
-                            final m = d.data();
-                            final t =
-                                m['type'] as String? ??
-                                PaymentMethodTypes.other;
-                            final n = m['name'] as String? ?? '—';
-                            final lastFour = m['lastFour'] as String?;
-                            final isCard = t == PaymentMethodTypes.creditCard;
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Material(
-                                color: isCard
-                                    ? scheme.primaryContainer.withValues(
-                                        alpha: 0.35,
-                                      )
-                                    : scheme.surfaceContainerHigh,
-                                borderRadius: BorderRadius.circular(16),
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    ListTile(
-                                      contentPadding:
-                                          const EdgeInsets.symmetric(
-                                            horizontal: 14,
-                                            vertical: 4,
-                                          ),
-                                      leading: Icon(
-                                        isCard
-                                            ? Icons.credit_card_rounded
-                                            : Icons.payments_outlined,
-                                        color: scheme.primary,
-                                      ),
-                                      title: Text(
-                                        n,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                      subtitle: Text(
-                                        [
-                                          PaymentMethodTypes.label(t),
-                                          if (isCard &&
-                                              lastFour != null &&
-                                              lastFour.isNotEmpty)
-                                            '· ****$lastFour',
-                                        ].join(' '),
-                                        style: Theme.of(
-                                          context,
-                                        ).textTheme.bodySmall,
-                                      ),
-                                      trailing: state == null
-                                          ? null
-                                          : PopupMenuButton<String>(
-                                              onSelected: (action) async {
-                                                if (action == 'edit') {
-                                                  await state
-                                                      ._upsertPaymentMethod(
-                                                        context: context,
-                                                        familyId: familyId,
-                                                        methodId: d.id,
-                                                        initialData: m,
-                                                      );
-                                                } else if (action == 'delete') {
-                                                  await state
-                                                      ._deletePaymentMethod(
-                                                        context,
-                                                        familyId,
-                                                        d.id,
-                                                      );
-                                                }
-                                              },
-                                              itemBuilder: (context) => const [
-                                                PopupMenuItem(
-                                                  value: 'edit',
-                                                  child: Text('Editar'),
-                                                ),
-                                                PopupMenuItem(
-                                                  value: 'delete',
-                                                  child: Text('Eliminar'),
-                                                ),
-                                              ],
-                                            ),
-                                    ),
-                                    if (isCard && state != null)
-                                      Padding(
-                                        padding: const EdgeInsets.fromLTRB(
-                                          8,
-                                          0,
-                                          8,
-                                          8,
-                                        ),
-                                        child: Wrap(
-                                          spacing: 4,
-                                          runSpacing: 0,
-                                          children: [
-                                            TextButton(
-                                              onPressed: () =>
-                                                  state._registerCardCycleClose(
-                                                    context,
-                                                    familyId,
-                                                    d.id,
-                                                  ),
-                                              child: const Text(
-                                                'Cierre de resumen',
-                                              ),
-                                            ),
-                                            TextButton(
-                                              onPressed: () => state
-                                                  ._registerCardPaymentAllPending(
-                                                    context,
-                                                    familyId,
-                                                    d.id,
-                                                  ),
-                                              child: const Text(
-                                                'Pago (todos los pendientes)',
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          }),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
-                  StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
-                    stream: familyRef
-                        .collection('recurringTemplates')
-                        .where('type', isEqualTo: 'installment')
-                        .limit(24)
-                        .snapshots(),
-                    builder: (context, tplSnap) {
-                      if (tplSnap.hasError) {
-                        return const SizedBox.shrink();
-                      }
-                      final tplDocs = tplSnap.data?.docs ?? [];
-                      if (tplDocs.isEmpty) {
-                        return const SizedBox.shrink();
-                      }
-                      final uid = FirebaseAuth.instance.currentUser?.uid;
-                      return CozyCard(
-                        color: scheme.surfaceContainer,
-                        padding: const EdgeInsets.all(22),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Planes en cuotas',
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(
-                                    fontWeight: FontWeight.w800,
-                                    color: scheme.primary,
-                                  ),
-                            ),
-                            const SizedBox(height: 10),
-                            ...tplDocs.map((doc) {
-                              final t = doc.data();
-                              final active = t['active'] as bool? ?? false;
-                              final amount =
-                                  (t['amount'] as num?)?.toDouble() ?? 0;
-                              final total = t['totalInstallments'] as int?;
-                              final cur = t['currentInstallment'] as int?;
-                              final gen = t['generationDay'] as String? ?? '';
-                              final merchant = t['merchant'] as String?;
-                              final note = t['note'] as String?;
-                              final createdBy = t['createdBy'] as String? ?? '';
-                              final title =
-                                  (merchant != null &&
-                                      merchant.trim().isNotEmpty)
-                                  ? merchant.trim()
-                                  : (note != null && note.trim().isNotEmpty
-                                        ? note.trim()
-                                        : 'Plan en cuotas');
-                              final cargo = gen == 'month_end'
-                                  ? 'Fin de mes'
-                                  : 'Día 1';
-                              final progress = (total != null && cur != null)
-                                  ? 'Cuota $cur de $total'
-                                  : '';
-                              return Padding(
-                                padding: const EdgeInsets.only(bottom: 10),
-                                child: Material(
-                                  color: scheme.surfaceContainerHigh,
-                                  borderRadius: BorderRadius.circular(14),
-                                  child: ListTile(
-                                    title: Text(
-                                      title,
-                                      style: const TextStyle(
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    subtitle: Text(
-                                      [
-                                        if (progress.isNotEmpty) progress,
-                                        '${formatMoney(amount, baseCurrency, Localizations.localeOf(context))} · $cargo',
-                                        if (!active) 'Inactivo',
-                                      ].join('\n'),
-                                    ),
-                                    trailing:
-                                        active &&
-                                            uid != null &&
-                                            uid == createdBy
-                                        ? TextButton(
-                                            onPressed: () async {
-                                              final go = await showDialog<bool>(
-                                                context: context,
-                                                builder: (ctx) => AlertDialog(
-                                                  title: const Text(
-                                                    'Cancelar plan',
-                                                  ),
-                                                  content: const Text(
-                                                    'No se borran los gastos ya generados; '
-                                                    'solo se detienen las cuotas futuras.',
-                                                  ),
-                                                  actions: [
-                                                    TextButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            ctx,
-                                                            false,
-                                                          ),
-                                                      child: const Text(
-                                                        'Volver',
-                                                      ),
-                                                    ),
-                                                    FilledButton(
-                                                      onPressed: () =>
-                                                          Navigator.pop(
-                                                            ctx,
-                                                            true,
-                                                          ),
-                                                      child: const Text(
-                                                        'Detener plan',
-                                                      ),
-                                                    ),
-                                                  ],
-                                                ),
-                                              );
-                                              if (go != true ||
-                                                  !context.mounted) {
-                                                return;
-                                              }
-                                              try {
-                                                await doc.reference.update({
-                                                  'active': false,
-                                                  'updatedAt':
-                                                      FieldValue.serverTimestamp(),
-                                                });
-                                                if (!context.mounted) {
-                                                  return;
-                                                }
-                                                ScaffoldMessenger.of(
-                                                  context,
-                                                ).showSnackBar(
-                                                  const SnackBar(
-                                                    content: Text(
-                                                      'Plan detenido.',
-                                                    ),
-                                                  ),
-                                                );
-                                              } catch (_) {
-                                                if (!context.mounted) {
-                                                  return;
-                                                }
-                                                ScaffoldMessenger.of(
-                                                  context,
-                                                ).showSnackBar(
-                                                  const SnackBar(
-                                                    content: Text(
-                                                      'No se pudo actualizar '
-                                                      '(¿fuiste quien creó el plan?).',
-                                                    ),
-                                                  ),
-                                                );
-                                              }
-                                            },
-                                            child: const Text('Detener'),
-                                          )
-                                        : null,
-                                  ),
-                                ),
-                              );
-                            }),
-                          ],
-                        ),
-                      );
-                    },
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'Movimientos de ${_monthLabel(viewedMonthStart)}',
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w800,
-                    ),
-                  ),
-                  const SizedBox(height: 10),
-                  if (visibleExpenseDocs.isEmpty) ...[
-                    Icon(
-                      Icons.payments_outlined,
-                      size: 40,
-                      color: scheme.primary.withValues(alpha: 0.7),
-                    ),
-                    const SizedBox(height: 8),
+                  children: [
                     Text(
-                      'Aún no hay gastos en ${_monthLabel(viewedMonthStart)}',
-                      style: Theme.of(context).textTheme.titleMedium,
+                      'Gastos y finanzas',
+                      style: Theme.of(context).textTheme.headlineSmall
+                          ?.copyWith(
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'Usá «Agregar gasto» para registrar el primero del período.',
+                      'Seguí el ritmo del mes y registrá cada movimiento.',
                       style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                         color: scheme.onSurfaceVariant,
+                        height: 1.45,
                       ),
                     ),
-                  ] else ...[
-                    if (_expensesLoading && monthlyEntries.isNotEmpty)
-                      const Padding(
-                        padding: EdgeInsets.only(bottom: 10),
-                        child: LinearProgressIndicator(minHeight: 2),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        IconButton(
+                          tooltip: 'Mes anterior',
+                          onPressed: () => _shiftViewedMonth(-1),
+                          icon: const Icon(Icons.chevron_left_rounded),
+                        ),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            onPressed: () => _pickViewedMonth(context),
+                            icon: const Icon(Icons.calendar_month_outlined),
+                            label: Text(_monthLabel(viewedMonthStart)),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Mes siguiente',
+                          onPressed: () => _shiftViewedMonth(1),
+                          icon: const Icon(Icons.chevron_right_rounded),
+                        ),
+                      ],
+                    ),
+                    if (!_isViewingCurrentMonth)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: TextButton(
+                          onPressed: () =>
+                              setState(() => _selectedMonthStart = null),
+                          child: const Text('Volver al mes actual'),
+                        ),
                       ),
-                    ...visibleExpenseDocs.take(10).map((row) {
-                      final data = row.data;
-                      final pending =
-                          (data['status'] as String?) ==
-                          ExpenseLifecycle.pendingCardCycle;
-                      final locale = Localizations.localeOf(context);
-                      final pmForTile = <String, Map<String, dynamic>>{
-                        for (final e in pmById.entries)
-                          e.key: Map<String, dynamic>.from(e.value),
-                      };
-                      return ExpenseMonthListTile(
-                        key: ValueKey<String>(row.id),
-                        entry: row,
-                        baseCurrency: baseCurrency,
-                        pmById: pmForTile,
-                        locale: locale,
-                        onTap: state == null
-                            ? null
-                            : () async {
-                                final updated = await state._upsertExpense(
-                                  context: context,
-                                  familyId: familyId,
-                                  expenseId: row.id,
-                                  initialData: data,
-                                );
-                                if (!context.mounted || updated == null) {
-                                  return;
-                                }
-                                applyUpsertEntry(updated);
-                              },
-                        trailing: state == null
-                            ? null
-                            : PopupMenuButton<String>(
-                                onSelected: (action) async {
-                                  if (action == 'edit') {
-                                    final updated = await state._upsertExpense(
-                                      context: context,
-                                      familyId: familyId,
-                                      expenseId: row.id,
-                                      initialData: data,
-                                    );
-                                    if (!context.mounted || updated == null) {
-                                      return;
-                                    }
-                                    applyUpsertEntry(updated);
-                                  } else if (action == 'delete') {
-                                    final ok = await state._deleteExpense(
-                                      context,
-                                      familyId,
-                                      row.id,
-                                    );
-                                    if (!context.mounted || !ok) {
-                                      return;
-                                    }
-                                    applyExpenseDeleted(row.id);
-                                  } else if (action == 'confirm') {
-                                    final pm =
-                                        data['paymentMethodId'] as String?;
-                                    if (pm != null && pm.isNotEmpty) {
-                                      final ok = await state
-                                          ._effectivizeSingleCardExpense(
-                                            context,
-                                            familyId,
-                                            row.id,
-                                            pm,
-                                          );
-                                      if (!context.mounted || !ok) {
-                                        return;
-                                      }
-                                      applyUpsertEntry(
-                                        row.copyWithData(<String, dynamic>{
-                                          'status': ExpenseLifecycle.confirmed,
-                                        }),
-                                      );
-                                    }
-                                  }
-                                },
-                                itemBuilder: (context) => [
-                                  const PopupMenuItem(
-                                    value: 'edit',
-                                    child: Text('Editar'),
+                    const SizedBox(height: 20),
+                    CozyCard(
+                      color: scheme.surfaceContainerLow,
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Total de ${_monthLabel(viewedMonthStart)}',
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: scheme.secondary,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (monthlyEffectiveByCurrency.isEmpty)
+                            Text(
+                              'Sin movimientos en ${_monthLabel(viewedMonthStart)}',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            )
+                          else
+                            ...formatTotalsByCurrency(
+                              monthlyEffectiveByCurrency,
+                              Localizations.localeOf(context),
+                            ).map(
+                              (line) => Text(
+                                line,
+                                style: Theme.of(context).textTheme.headlineSmall
+                                    ?.copyWith(fontWeight: FontWeight.w800),
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Suma todos los movimientos del mes (efectivo, débito y tarjeta).',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream: familyRef
+                          .collection('recurringTemplates')
+                          .where('type', isEqualTo: 'fixed_monthly')
+                          .where('active', isEqualTo: true)
+                          .snapshots(),
+                      builder: (context, schSnap) {
+                        final periodKey = expensePeriodKey(
+                          viewedMonthStart.year,
+                          viewedMonthStart.month,
+                        );
+                        final coveredTemplateIds = <String>{};
+                        for (final doc in monthlyDocs) {
+                          final d = doc.data();
+                          final tid = d['recurringTemplateId'] as String?;
+                          final pk = d['recurringPeriodKey'] as String?;
+                          if (tid != null &&
+                              pk == periodKey &&
+                              (d['status'] as String?) !=
+                                  ExpenseLifecycle.cancelled) {
+                            coveredTemplateIds.add(tid);
+                          }
+                        }
+                        final due = (schSnap.data?.docs ?? const [])
+                            .where(
+                              (d) => shouldRemindScheduledAmount(
+                                now: _now,
+                                template: d.data(),
+                                periodKey: periodKey,
+                                hasExpenseForPeriod: coveredTemplateIds
+                                    .contains(d.id),
+                              ),
+                            )
+                            .toList();
+                        if (due.isEmpty) {
+                          return const SizedBox.shrink();
+                        }
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 14),
+                          child: CozyCard(
+                            color: scheme.tertiaryContainer,
+                            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  due.length == 1
+                                      ? 'Cargá el monto de un gasto programado'
+                                      : 'Cargá el monto de ${due.length} gastos programados',
+                                  style: Theme.of(context)
+                                      .textTheme
+                                      .titleSmall
+                                      ?.copyWith(fontWeight: FontWeight.w800),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Ya llegó el día del cargo en ${_monthLabel(viewedMonthStart)}.',
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(
+                                        color: scheme.onTertiaryContainer,
+                                      ),
+                                ),
+                                const SizedBox(height: 8),
+                                for (final d in due)
+                                  ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    dense: true,
+                                    title: Text(scheduledPlanTitle(d.data())),
+                                    subtitle: Text(
+                                      'Día ${d.data()['dayOfMonth']}',
+                                    ),
+                                    trailing: FilledButton(
+                                      onPressed: state == null
+                                          ? null
+                                          : () => state
+                                              .fillScheduledExpenseAmount(
+                                            context: context,
+                                            familyId: familyId,
+                                            templateRef: d.reference,
+                                            template: d.data(),
+                                            periodKey: periodKey,
+                                          ),
+                                      child: const Text('Cargar'),
+                                    ),
                                   ),
-                                  if (pending)
-                                    const PopupMenuItem(
-                                      value: 'confirm',
-                                      child: Text(
-                                        'Efectivizar (fecha de pago)',
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    CozyCard(
+                      color: scheme.surfaceContainer,
+                      padding: const EdgeInsets.all(22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Por categoría',
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w800,
+                                  color: scheme.primary,
+                                ),
+                          ),
+                          const SizedBox(height: 12),
+                          if (byCategoryCurrency.isEmpty)
+                            Text(
+                              'Sin datos aún.',
+                              style: Theme.of(context).textTheme.bodyMedium
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                            )
+                          else
+                            ...kExpenseCategories
+                                .where(
+                                  (c) => byCategoryCurrency.containsKey(c.key),
+                                )
+                                .map((c) {
+                                  final accent = expenseCategoryAccent(
+                                    scheme,
+                                    c.colorIndex,
+                                  );
+                                  return Padding(
+                                    padding: const EdgeInsets.only(bottom: 10),
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(12),
+                                      onTap: state == null
+                                          ? null
+                                          : () {
+                                              Navigator.of(context).push(
+                                                MaterialPageRoute<void>(
+                                                  builder: (_) =>
+                                                      ExpenseMovementsPage(
+                                                    familyId: familyId,
+                                                    host: state,
+                                                    initialMonthStart:
+                                                        viewedMonthStart,
+                                                    initialCategoryKey: c.key,
+                                                  ),
+                                                ),
+                                              );
+                                            },
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            c.icon,
+                                            color: accent,
+                                            size: 22,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(child: Text(c.label)),
+                                          Text(
+                                            formatTotalsByCurrency(
+                                              byCategoryCurrency[c.key] ??
+                                                  const <String, double>{},
+                                              Localizations.localeOf(context),
+                                            ).join(' · '),
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .titleSmall
+                                                ?.copyWith(
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Icon(
+                                            Icons.chevron_right_rounded,
+                                            size: 18,
+                                            color: scheme.onSurfaceVariant,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                  const PopupMenuItem(
-                                    value: 'delete',
-                                    child: Text('Eliminar'),
+                                  );
+                                }),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    CozyCard(
+                      color: scheme.surfaceContainer,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 8, 14),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          InkWell(
+                            borderRadius: BorderRadius.circular(12),
+                            onTap: state == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => PaymentMethodsPage(
+                                          familyId: familyId,
+                                          host: state,
+                                          viewedMonthStart: viewedMonthStart,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                            child: Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Métodos de pago',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w800,
+                                            color: scheme.primary,
+                                          ),
+                                    ),
+                                  ),
+                                  if (state != null)
+                                    IconButton(
+                                      tooltip: 'Agregar',
+                                      onPressed: () =>
+                                          state.upsertPaymentMethod(
+                                            context: context,
+                                            familyId: familyId,
+                                            methodId: null,
+                                          ),
+                                      icon: const Icon(
+                                        Icons.add_rounded,
+                                        size: 22,
+                                      ),
+                                    ),
+                                  Icon(
+                                    Icons.chevron_right_rounded,
+                                    color: scheme.onSurfaceVariant,
                                   ),
                                 ],
                               ),
-                      );
-                    }),
-                    if (visibleExpenseDocs.length > 10)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 6),
-                        child: Center(
-                          child: OutlinedButton(
-                            onPressed: () async {
-                              final pmCopy = <String, Map<String, dynamic>>{
-                                for (final e in pmById.entries)
-                                  e.key: Map<String, dynamic>.from(e.value),
-                              };
-                              final entries = List<ExpenseListEntry>.from(
-                                visibleExpenseDocs,
-                              );
-                              await Navigator.of(context).push<void>(
-                                MaterialPageRoute(
-                                  builder: (ctx) => ExpensesFullMonthListPage(
-                                    monthLabel: _monthLabel(
-                                      viewedMonthStart,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          if (pmDocs.isEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(right: 8),
+                              child: Text(
+                                'Todavía no cargaste métodos. Tocá + para agregar.',
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      color: scheme.onSurfaceVariant,
                                     ),
-                                    entries: entries,
-                                    baseCurrency: baseCurrency,
-                                    paymentMethodsById: pmCopy,
-                                    onEdit: (e) {
-                                      if (state == null) {
-                                        return Future<ExpenseListEntry?>.value(
-                                          null,
-                                        );
-                                      }
-                                      return state._upsertExpense(
-                                        context: ctx,
-                                        familyId: familyId,
-                                        expenseId: e.id,
-                                        initialData: e.data,
+                              ),
+                            )
+                          else
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                for (final d in pmDocs)
+                                  Builder(
+                                    builder: (context) {
+                                      final m = d.data();
+                                      final t =
+                                          m['type'] as String? ??
+                                          PaymentMethodTypes.other;
+                                      final n = m['name'] as String? ?? '—';
+                                      final isCard =
+                                          t == PaymentMethodTypes.creditCard;
+                                      final monthTotals =
+                                          byPaymentMethodCurrency[d.id];
+                                      final amountLabel =
+                                          monthTotals == null ||
+                                              monthTotals.isEmpty
+                                          ? null
+                                          : formatTotalsByCurrency(
+                                              monthTotals,
+                                              Localizations.localeOf(context),
+                                            ).join(' · ');
+                                      return ActionChip(
+                                        avatar: Icon(
+                                          isCard
+                                              ? Icons.credit_card_rounded
+                                              : Icons.payments_outlined,
+                                          size: 18,
+                                        ),
+                                        label: Text(
+                                          amountLabel == null
+                                              ? n
+                                              : '$n · $amountLabel',
+                                        ),
+                                        onPressed: state == null
+                                            ? null
+                                            : () {
+                                                Navigator.of(context).push(
+                                                  MaterialPageRoute<void>(
+                                                    builder: (_) =>
+                                                        PaymentMethodDetailPage(
+                                                      familyId: familyId,
+                                                      methodId: d.id,
+                                                      host: state,
+                                                      viewedMonthStart:
+                                                          viewedMonthStart,
+                                                    ),
+                                                  ),
+                                                );
+                                              },
                                       );
-                                    },
-                                    onDelete: (e) async {
-                                      if (state == null) {
-                                        return false;
-                                      }
-                                      final ok = await state._deleteExpense(
-                                        ctx,
-                                        familyId,
-                                        e.id,
-                                      );
-                                      if (ok) {
-                                        applyExpenseDeleted(e.id);
-                                      }
-                                      return ok;
-                                    },
-                                    onConfirmCard: (e) async {
-                                      if (state == null) {
-                                        return false;
-                                      }
-                                      final pm =
-                                          e.data['paymentMethodId']
-                                              as String?;
-                                      if (pm == null || pm.isEmpty) {
-                                        return false;
-                                      }
-                                      final ok = await state
-                                          ._effectivizeSingleCardExpense(
-                                            ctx,
-                                            familyId,
-                                            e.id,
-                                            pm,
-                                          );
-                                      if (ok) {
-                                        applyUpsertEntry(
-                                          e.copyWithData(<String, dynamic>{
-                                            'status':
-                                                ExpenseLifecycle.confirmed,
-                                          }),
-                                        );
-                                      }
-                                      return ok;
                                     },
                                   ),
-                                ),
-                              );
-                            },
-                            child: const Text('Ver lista completa'),
-                          ),
-                        ),
+                              ],
+                            ),
+                        ],
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream: familyRef
+                          .collection('recurringTemplates')
+                          .where('type', isEqualTo: 'fixed_monthly')
+                          .snapshots(),
+                      builder: (context, schSnap) {
+                        final schDocs = (schSnap.data?.docs ?? const [])
+                            .where((d) {
+                              final day = d.data()['dayOfMonth'];
+                              return day is int || day is num;
+                            })
+                            .toList();
+                        final activeCount = schDocs
+                            .where(
+                              (d) => d.data()['active'] as bool? ?? false,
+                            )
+                            .length;
+                        final subtitle = schDocs.isEmpty
+                            ? 'Débito fijo o monto a cargar cada mes'
+                            : activeCount == 0
+                            ? '${schDocs.length} (ninguno activo)'
+                            : '$activeCount activo${activeCount == 1 ? '' : 's'}'
+                                  '${schDocs.length == activeCount ? '' : ' · ${schDocs.length} en total'}';
+                        return CozyCard(
+                          color: scheme.surfaceContainer,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.event_repeat_outlined,
+                              color: scheme.primary,
+                            ),
+                            title: Text(
+                              'Gastos programados',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text(subtitle),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: state == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => ScheduledPlansPage(
+                                          familyId: familyId,
+                                          host: state,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
+                      stream: familyRef
+                          .collection('recurringTemplates')
+                          .where('type', isEqualTo: 'installment')
+                          .snapshots(),
+                      builder: (context, tplSnap) {
+                        final tplDocs = tplSnap.data?.docs ?? const [];
+                        final activeCount = tplDocs
+                            .where(
+                              (d) => d.data()['active'] as bool? ?? false,
+                            )
+                            .length;
+                        final subtitle = tplDocs.isEmpty
+                            ? 'Creá un plan desde Agregar gasto'
+                            : activeCount == 0
+                            ? '${tplDocs.length} plan${tplDocs.length == 1 ? '' : 'es'} (ninguno activo)'
+                            : '$activeCount activo${activeCount == 1 ? '' : 's'}'
+                                  '${tplDocs.length == activeCount ? '' : ' · ${tplDocs.length} en total'}';
+                        return CozyCard(
+                          color: scheme.surfaceContainer,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.calendar_view_month_outlined,
+                              color: scheme.primary,
+                            ),
+                            title: Text(
+                              'Planes en cuotas',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text(subtitle),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: state == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => InstallmentPlansPage(
+                                          familyId: familyId,
+                                          host: state,
+                                          viewedMonthStart: viewedMonthStart,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 14),
+                    Builder(
+                      builder: (context) {
+                        final movementCount = monthlyDocs
+                            .where(
+                              (d) =>
+                                  (d.data()['status'] as String?) !=
+                                  ExpenseLifecycle.cancelled,
+                            )
+                            .length;
+                        return CozyCard(
+                          color: scheme.surfaceContainer,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          child: ListTile(
+                            leading: Icon(
+                              Icons.receipt_long_outlined,
+                              color: scheme.primary,
+                            ),
+                            title: Text(
+                              'Movimientos',
+                              style: Theme.of(context).textTheme.titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.w800),
+                            ),
+                            subtitle: Text(
+                              movementCount == 0
+                                  ? 'Sin gastos en ${_monthLabel(viewedMonthStart)}'
+                                  : '$movementCount en ${_monthLabel(viewedMonthStart)} · buscar y filtrar',
+                            ),
+                            trailing: const Icon(Icons.chevron_right_rounded),
+                            onTap: state == null
+                                ? null
+                                : () {
+                                    Navigator.of(context).push(
+                                      MaterialPageRoute<void>(
+                                        builder: (_) => ExpenseMovementsPage(
+                                          familyId: familyId,
+                                          host: state,
+                                          initialMonthStart: viewedMonthStart,
+                                        ),
+                                      ),
+                                    );
+                                  },
+                          ),
+                        );
+                      },
+                    ),
                   ],
-                ],
-              ),
+                );
+              },
             );
           },
         );
