@@ -1,0 +1,3 @@
+# Google Play package + service account (path via env; never commit the JSON).
+json_key_file(ENV["PLAY_JSON_KEY"]) if ENV["PLAY_JSON_KEY"] && !ENV["PLAY_JSON_KEY"].empty?
+package_name(ENV.fetch("PLAY_PACKAGE_NAME", "ar.craftr.oga"))

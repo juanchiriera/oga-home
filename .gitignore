@@ -24,5 +24,15 @@ apps/mobile/android/app/release/
 apps/mobile/*.iml
 apps/mobile/.idea/
 
-# RevenueCat: claves públicas locales para dev (ver config/dev/revenuecat.keys.sh.example)
+# RevenueCat: claves públicas locales (ver config/*/revenuecat.keys.sh.example)
 apps/mobile/config/dev/revenuecat.keys.sh
+apps/mobile/config/prod/revenuecat.keys.sh
+
+# Local release artifacts / Fastlane reports
+apps/mobile/release_artifacts/
+apps/mobile/**/fastlane/report.xml
+apps/mobile/**/fastlane/Preview.html
+apps/mobile/**/fastlane/screenshots
+apps/mobile/**/fastlane/test_output
+apps/mobile/android/build/
+apps/mobile/ios/build/

@@ -1,0 +1,32 @@
+# Frozen-string-literal: true
+
+opt_out_usage
+default_platform(:android)
+
+platform :android do
+  desc "Upload an existing prod AAB to Google Play (default track: internal)"
+  lane :upload_aab do |options|
+    aab = options[:aab] || ENV["PLAY_AAB_PATH"]
+    UI.user_error!("Missing AAB. Pass aab: or set PLAY_AAB_PATH") if aab.to_s.empty?
+    UI.user_error!("AAB not found: #{aab}") unless File.exist?(aab)
+
+    json_key = ENV["PLAY_JSON_KEY"].to_s
+    UI.user_error!("Set PLAY_JSON_KEY to your Play service-account JSON path") if json_key.empty?
+    UI.user_error!("Play JSON key not found: #{json_key}") unless File.exist?(json_key)
+
+    track = options[:track] || ENV.fetch("PLAY_TRACK", "internal")
+
+    upload_to_play_store(
+      json_key: json_key,
+      package_name: ENV.fetch("PLAY_PACKAGE_NAME", "ar.craftr.oga"),
+      track: track,
+      aab: aab,
+      skip_upload_apk: true,
+      skip_upload_metadata: true,
+      skip_upload_images: true,
+      skip_upload_screenshots: true,
+      skip_upload_changelogs: true,
+      release_status: "draft"
+    )
+  end
+end
