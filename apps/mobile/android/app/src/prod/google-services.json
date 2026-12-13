@@ -30,6 +30,14 @@
           }
         },
         {
+          "client_id": "662650052724-k4ihmb7v4tl48oad8p85ch8kagoh59as.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "ar.craftr.oga",
+            "certificate_hash": "e0a9f9cbdfb2e42dee839469dfcec436b4622f1d"
+          }
+        },
+        {
           "client_id": "662650052724-ml0ifvi2uauhqqiijd9ldg8snd8u3nr2.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
