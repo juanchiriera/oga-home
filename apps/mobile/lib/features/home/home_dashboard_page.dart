@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:oga/core/ads/admob_config.dart';
+import 'package:oga/core/ads/inline_native_ad_card.dart';
 import 'package:oga/core/flavor.dart';
 import 'package:oga/core/entitlements_scope.dart';
 import 'package:oga/core/monetization.dart';
@@ -57,14 +59,14 @@ class HomeDashboardPage extends StatefulWidget {
 
 class _HomeDashboardPageState extends State<HomeDashboardPage> {
   final _purchasesService = PurchasesService();
-  Future<_BillingUiState>? _billingState;
+  _BillingUiState? _billingUi;
   String? _syncedPurchasesAppUserKey;
 
   @override
   void initState() {
     super.initState();
     if (MonetizationConfig.billingLive) {
-      _billingState = _loadBillingState();
+      unawaited(_refreshBillingState());
     }
   }
 
@@ -111,7 +113,7 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
     final next = await _loadBillingState();
     if (mounted) {
       setState(() {
-        _billingState = Future.value(next);
+        _billingUi = next;
       });
     }
   }
@@ -250,55 +252,58 @@ class _HomeDashboardPageState extends State<HomeDashboardPage> {
                   color: scheme.onSurfaceVariant,
                 ),
               ),
-              if (showBillingUpsell && _billingState != null) ...[
+              const InlineNativeAdCard(
+                key: ValueKey('home-inline-ad'),
+                placement: InlineAdPlacement.homeAfterGreeting,
+              ),
+              if (showBillingUpsell) ...[
                 const SizedBox(height: 16),
-                FutureBuilder<_BillingUiState>(
-                  future: _billingState,
-                  builder: (context, snap) {
-                    final state = snap.data;
-                    if (snap.connectionState == ConnectionState.waiting &&
-                        state == null) {
-                      return CozyCard(
-                        child: Row(
+                KeyedSubtree(
+                  key: const ValueKey('home-billing-upsell'),
+                  child: _billingUi == null
+                      ? CozyCard(
+                          child: Row(
+                            children: [
+                              const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(l10n.homeLoadingSandboxPlans),
+                              ),
+                            ],
+                          ),
+                        )
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                            _BillingStateCard(
+                              state: _billingUi!,
+                              onRetry: _refreshBillingState,
                             ),
-                            const SizedBox(width: 12),
-                            Expanded(child: Text(l10n.homeLoadingSandboxPlans)),
+                            if (RevenueCatConfig.isConfigured) ...[
+                              const SizedBox(height: 8),
+                              _RevenueCatUiActions(
+                                onRevenueCatStateMayHaveChanged: () async {
+                                  if (!mounted) {
+                                    return;
+                                  }
+                                  await _refreshBillingState();
+                                  if (!mounted) {
+                                    return;
+                                  }
+                                  await MainShellEntitlementsScope.refresh(
+                                    this.context,
+                                  );
+                                },
+                              ),
+                            ],
                           ],
                         ),
-                      );
-                    }
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        _BillingStateCard(
-                          state: state ?? const _BillingUiState.error(),
-                          onRetry: _refreshBillingState,
-                        ),
-                        if (RevenueCatConfig.isConfigured) ...[
-                          const SizedBox(height: 8),
-                          _RevenueCatUiActions(
-                            onRevenueCatStateMayHaveChanged: () async {
-                              if (!mounted) {
-                                return;
-                              }
-                              await _refreshBillingState();
-                              if (!mounted) {
-                                return;
-                              }
-                              await MainShellEntitlementsScope.refresh(
-                                this.context,
-                              );
-                            },
-                          ),
-                        ],
-                      ],
-                    );
-                  },
                 ),
               ],
               const SizedBox(height: 8),
